@@ -44,10 +44,17 @@ _spec.loader.exec_module(check)
         ("#: Sphinx attribute doc\nx = 1\n", 0),
         ("def f():  # numpydoc ignore=RT01\n    pass\n", 0),
         ('s = "# not a comment"\n', 0),
+        ("x = 1  # ADR-0004\n# ADR-0012\n", 0),
+        ("x = 1  # ADR-0004: keepalive floor\n", 1),
     ],
 )
 def test_count_comments(source, expected):
     assert check.count_comments(source) == expected
+
+
+def test_adr_pointers():
+    source = "x = 1  # ADR-0004\n# ADR-0012\ny = 2  # ADR-0007 and more\n"
+    assert check.adr_pointers(source) == {"0004", "0012"}
 
 
 @pytest.fixture
@@ -55,11 +62,26 @@ def repo(tmp_path, monkeypatch):
     scope = tmp_path / "src" / "ansys" / "mapdl" / "core"
     (scope / "_commands").mkdir(parents=True)
     (tmp_path / ".ci").mkdir()
+    (tmp_path / "docs" / "adr").mkdir(parents=True)
     monkeypatch.setattr(check, "ROOT", tmp_path)
     monkeypatch.setattr(check, "SCOPE", scope)
     monkeypatch.setattr(check, "EXCLUDED", (scope / "_commands",))
     monkeypatch.setattr(check, "BASELINE", tmp_path / ".ci" / "baseline.json")
+    monkeypatch.setattr(check, "ADR_DIR", tmp_path / "docs" / "adr")
     return scope
+
+
+def test_pointer_to_missing_adr_fails(repo, capsys):
+    (check.ADR_DIR / "0004-keepalive.md").write_text("# Keepalive\n")
+    mod = repo / "mod.py"
+    mod.write_text("x = 1  # ADR-0004\n")
+    assert check.main(["--update"]) == 0
+    assert check.main([]) == 0
+
+    mod.write_text("x = 1  # ADR-0099\n")
+    assert check.main([]) == 1
+    assert "ADR 0099" in capsys.readouterr().out
+    assert check.main(["--update"]) == 1
 
 
 def test_ratchet(repo, capsys):

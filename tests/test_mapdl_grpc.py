@@ -32,7 +32,12 @@ import grpc
 import pytest
 
 from ansys.mapdl.core.errors import MapdlExitedError
-from ansys.mapdl.core.mapdl_grpc import MapdlGrpc, MapdlRuntimeError, _InactiveRpcError
+from ansys.mapdl.core.mapdl_grpc import (
+    DEFAULT_GRPC_OPTIONS,
+    MapdlGrpc,
+    MapdlRuntimeError,
+    _InactiveRpcError,
+)
 
 
 def _make_mock_mapdl():
@@ -225,6 +230,15 @@ def test_cdread_rejects_unknown_option():
 
     with pytest.raises(ValueError, match='Option "UNKNOWN" is not supported'):
         MapdlGrpc.cdread(mock_mapdl, "unknown", "model", "cdb")
+
+
+def test_keepalive_pings_respect_grpc_ping_abuse_floor():
+    """ADR 0004: default gRPC servers send GOAWAY to pings closer than 5 minutes."""
+    options = dict(DEFAULT_GRPC_OPTIONS)
+    five_minutes_ms = 5 * 60 * 1000
+
+    assert options["grpc.keepalive_time_ms"] > five_minutes_ms
+    assert options["grpc.http2.min_time_between_pings_ms"] > five_minutes_ms
 
 
 class TestCloseProcessPipes:

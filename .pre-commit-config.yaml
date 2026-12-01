@@ -119,4 +119,4 @@ repos:
       entry: python .ci/check_no_comments.py
       language: python
       pass_filenames: false
-      files: ^(src/ansys/mapdl/core/.*\.py|\.ci/no_comments_baseline\.json)$
+      files: ^(src/ansys/mapdl/core/.*\.py|\.ci/no_comments_baseline\.json|docs/adr/.*\.md)$

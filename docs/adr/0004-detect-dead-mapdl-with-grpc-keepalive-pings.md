@@ -11,4 +11,4 @@ A MAPDL server can stop answering (crash, network partition, silently dropped co
 
 - Dead-peer detection latency is about 5.5 minutes plus 10 s, not seconds.
 - Detection surfaces as a channel state change; the connectivity callback and liveness checks (ADR 0005, ADR 0007) act on it.
-- Lowering `KEEPALIVE_TIME_MS` below 5 minutes breaks long calls against default gRPC servers.
+- Lowering `KEEPALIVE_TIME_MS` below 5 minutes breaks long calls against default gRPC servers. `test_keepalive_pings_respect_grpc_ping_abuse_floor` in `tests/test_mapdl_grpc.py` fails if it does, and `KEEPALIVE_TIME_MS` carries a `# ADR-0004` pointer to this record.

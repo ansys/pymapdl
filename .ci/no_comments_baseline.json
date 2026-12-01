@@ -31,7 +31,7 @@
   "src/ansys/mapdl/core/launcher/validation.py": 1,
   "src/ansys/mapdl/core/mapdl_console.py": 2,
   "src/ansys/mapdl/core/mapdl_geometry.py": 3,
-  "src/ansys/mapdl/core/mapdl_grpc.py": 65,
+  "src/ansys/mapdl/core/mapdl_grpc.py": 57,
   "src/ansys/mapdl/core/mesh/mesh.py": 23,
   "src/ansys/mapdl/core/mesh_grpc.py": 6,
   "src/ansys/mapdl/core/misc.py": 2,

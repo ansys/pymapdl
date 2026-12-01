@@ -65,9 +65,11 @@ Supported Python: 3.12 - 3.14.
 - No new code comments in `src/ansys/mapdl/core/` (enforced by the
   `no-new-comments` pre-commit hook, a ratchet over
   `.ci/no_comments_baseline.json`). Make the code say it, put the explanation
-  in a docstring, or record the decision as an ADR in `docs/adr/`. Allowed:
-  tool directives (`noqa`, `type: ignore`, `numpydoc ignore`, ...) and
-  `#:` attribute doc comments. After deleting comments, run
+  in a docstring, or record the decision as an ADR in `docs/adr/` and link it
+  from the code with a one-line pointer (`# ADR-0004`, nothing else on the
+  comment; the ADR file must exist). Allowed: ADR pointers, tool directives
+  (`noqa`, `type: ignore`, `numpydoc ignore`, ...) and `#:` attribute doc
+  comments. After deleting comments, run
   `python .ci/check_no_comments.py --update`.
 
 ## Docstrings

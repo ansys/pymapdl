@@ -168,15 +168,7 @@ SERVICE_DEFAULT_CONFIG = {
     ]
 }
 
-# Interval between HTTP/2 keepalive pings. grpc-core's default server-side
-# ping-abuse policy requires at least 5 minutes between two "no data" pings
-# while a call is in flight and sends a 'GOAWAY' ('too_many_pings') on the
-# 3rd closer ping, so a shorter interval drops long calls such as 'SOLVE'.
-# The ping strike counter must not be reset with a background RPC instead:
-# MAPDL mixes up the replies of concurrent calls (a 'Ctrl' reply replaces the
-# output of a running command) and can crash under such load. The extra 10%
-# keeps timer jitter from landing a ping just inside the 5-minute window.
-KEEPALIVE_TIME_MS = 330_000
+KEEPALIVE_TIME_MS = 330_000  # ADR-0004
 
 DEFAULT_GRPC_OPTIONS = [
     ("grpc.max_receive_message_length", MAX_MESSAGE_LENGTH),

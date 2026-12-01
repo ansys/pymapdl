@@ -5,7 +5,8 @@ Code comments in `src/ansys/mapdl/core/` drifted from the code. We deleted 1,832
 ## Consequences
 
 - A change that adds a comment to a file in scope fails pre-commit. Express it in code, a docstring, or an ADR.
+- A decision recorded in an ADR is linked from the code with a one-line pointer, `# ADR-0004`, and nothing else on the comment. Pointers are not counted. A pointer to an ADR with no file in `docs/adr/` fails, so a renamed or deleted ADR cannot leave a dangling link. Constraints that a fast test can guard also get that test, which cites the ADR in its docstring (for example `test_keepalive_pings_respect_grpc_ping_abuse_floor` for ADR `0004`).
 - A change that removes comments must lower the baseline with `python .ci/check_no_comments.py --update`, so the reduction cannot be lost.
-- Not counted: license headers, tool directives (`noqa`, `type: ignore`, `pragma`, `fmt:`, `nosec`, `isort:`, `numpydoc ignore`, `codespell`), and Sphinx `#:` attribute doc comments.
+- Not counted: license headers, ADR pointers, tool directives (`noqa`, `type: ignore`, `pragma`, `fmt:`, `nosec`, `isort:`, `numpydoc ignore`, `codespell`), and Sphinx `#:` attribute doc comments.
 - `src/ansys/mapdl/core/_commands/` is out of scope because it is generated (ADR `0001`); its comments are fixed in the generator.
 - Hacks that comments used to excuse are tracked as tickets, not in the code.
