@@ -112,7 +112,7 @@ doc = [
   "sphinx-autobuild==2025.8.25",
   "sphinx-autodoc-typehints==3.1.0",
   "sphinx-copybutton==0.5.2",
-  "sphinx-design==0.7.0",
+  "sphinx-design==0.8.0",
   "sphinx-gallery==0.22.1",
   "sphinx-jinja==2.0.2",
   "sphinx-notfound-page==1.1.0",
@@ -125,7 +125,7 @@ doc = [
 
 [dependency-groups]
 
-tox = ["tox==4.67.13"]
+tox = ["tox==4.67.16"]
 
 [tool.flit.module]
 name = "ansys.mapdl.core"
