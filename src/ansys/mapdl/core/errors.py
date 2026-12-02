@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from ansys.mapdl.core.mapdl_grpc import MapdlGrpc
 
 import grpc
+import psutil
 
 from ansys.mapdl.core import LOG as logger
 
@@ -499,7 +500,7 @@ def protect_grpc(func: Callable) -> Callable:
                 # is checked before showing its error file.
                 try:
                     process_exited = mapdl._wait_for_process_exit()
-                except Exception:  # The message must still be raised.
+                except (psutil.Error, OSError):  # The message must still be raised.
                     process_exited = None
 
                 if process_exited is False:
@@ -761,7 +762,7 @@ def _get_error_file_tail(
 
     try:
         main_file, worker_paths = mapdl._error_files()
-    except Exception:  # The message must still be raised if this fails.
+    except (OSError, ValueError):  # The message must still be raised.
         return ""
     worker_files = list(enumerate(worker_paths, start=1))
 

@@ -1388,14 +1388,14 @@ class MapdlGrpc(MapdlBase):
             handle or process ID to check (for example, when it connected to
             an instance that it did not launch).
         """
-        deadline = time.time() + timeout
+        deadline = time.monotonic() + timeout
         while True:
             handle_alive = self._is_alive_subprocess()
             if handle_alive is None and not self._pids:
                 return None
             if not handle_alive and not self._find_processes_from_cached_pids():
                 return True
-            if time.time() >= deadline:
+            if time.monotonic() >= deadline:
                 return False
             time.sleep(interval)
 
