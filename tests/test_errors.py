@@ -28,6 +28,7 @@ from types import MethodType
 from unittest.mock import MagicMock, patch
 
 import grpc
+import psutil
 import pytest
 
 from ansys.mapdl.core import errors
@@ -386,6 +387,28 @@ def test_protect_grpc_future_cancelled_error_alive_process_skips_error_file(
     assert "128000" not in str(excinfo.value)
 
 
+def test_protect_grpc_future_cancelled_error_process_check_fails(tmp_path):
+    """If the process check itself fails, the connection error is still raised
+    with the end of the error file."""
+    (tmp_path / "file.err").write_text(NODE_LIMIT_ERROR, encoding="latin-1")
+    mock_mapdl = _dead_mapdl(tmp_path)
+    mock_mapdl._log = MagicMock()
+    mock_mapdl._exited = False
+    mock_mapdl.exited = False
+    mock_mapdl.channel_state = "TRANSIENT_FAILURE"
+    mock_mapdl._wait_for_process_exit.side_effect = psutil.AccessDenied()
+
+    @protect_grpc
+    def raising(self):
+        raise grpc.FutureCancelledError()
+
+    with pytest.raises(MapdlConnectionError) as excinfo:
+        raising(mock_mapdl)
+
+    assert "MAPDL might have died" in str(excinfo.value)
+    assert "supports (128000) has been exceeded." in str(excinfo.value)
+
+
 class _FakeRpcError(grpc.RpcError):
     """Minimal 'grpc.RpcError' double exposing 'code()'/'details()'."""
 
@@ -498,6 +521,14 @@ class TestGetErrorFileTail:
         (tmp_path / "file.err").write_text(NODE_LIMIT_ERROR, encoding="latin-1")
 
         assert _get_error_file_tail(_dead_mapdl(tmp_path, local=False)) == ""
+
+    @pytest.mark.parametrize("error", [OSError("denied"), ValueError("bad path")])
+    def test_error_files_failure_returns_empty_string(self, tmp_path, error):
+        """A failure while finding the error files leaves the message unchanged."""
+        mapdl = _dead_mapdl(tmp_path)
+
+        with patch.object(mapdl, "_error_files", side_effect=error):
+            assert _get_error_file_tail(mapdl) == ""
 
     def test_missing_file_returns_empty_string(self, tmp_path):
         """No error file, no message."""
