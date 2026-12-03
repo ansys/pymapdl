@@ -596,6 +596,16 @@ class _CorePlottingMixin(_CoreMixinBase):
         UserWarning
             If the preceding plot command did not write a PNG file.
 
+        Notes
+        -----
+        MAPDL display commands without a PyVista equivalent, such as
+        ``PLDISP``, retrieve their image the same way. Each call runs two ``/SHOW``
+        commands, lists the working directory, and reads the image, plus a
+        download when MAPDL is remote. To skip this cost, run the commands in
+        :attr:`Mapdl.non_interactive <ansys.mapdl.core.Mapdl.non_interactive>`
+        and read :attr:`Mapdl.last_response <ansys.mapdl.core.Mapdl.last_response>`
+        afterwards, or pass ``mute=True`` if you need no output at all.
+
         Examples
         --------
         Save the current display to a PNG file.
