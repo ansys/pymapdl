@@ -250,7 +250,7 @@ def test_lplot_backend(cleared, mapdl, backend):
     mapdl.l(mapdl.k("", 0, 0, 0), mapdl.k("", 1, 0, 0))
     with (
         patch("ansys.mapdl.core.plotting.visualizer.MapdlPlotter") as pv_plotter,
-        patch.object(mapdl, "screenshot") as mapdl_plot,
+        patch.object(mapdl, "_screenshot_from_output") as mapdl_plot,
     ):
         mapdl.lplot(graphics_backend=backend)
 
@@ -283,7 +283,7 @@ def test_aplot_backend(cleared, mapdl, backend):
     mapdl.rectng(0, 1, 0, 1)
     with (
         patch("ansys.mapdl.core.plotting.visualizer.MapdlPlotter") as pv_plotter,
-        patch.object(mapdl, "screenshot") as mapdl_plot,
+        patch.object(mapdl, "_screenshot_from_output") as mapdl_plot,
     ):
         mapdl.aplot(graphics_backend=backend)
 
@@ -321,7 +321,7 @@ def test_eplot(mapdl, make_block):
 def test_eplot_backend(mapdl, make_block, backend):
     with (
         patch("ansys.mapdl.core.plotting.visualizer.MapdlPlotter") as pv_plotter,
-        patch.object(mapdl, "screenshot") as mapdl_plot,
+        patch.object(mapdl, "_screenshot_from_output") as mapdl_plot,
     ):
         mapdl.eplot(graphics_backend=backend)
 
@@ -1447,7 +1447,7 @@ def test_deprecated_params(mapdl, make_block):
 
 def test_plvar(mapdl, coupled_example):
     mapdl.post26()
-    with patch("ansys.mapdl.core.Mapdl.screenshot") as mock_screenshot:
+    with patch("ansys.mapdl.core.Mapdl._screenshot_from_output") as mock_screenshot:
         mapdl.plvar(4, 5)
         mock_screenshot.assert_called_once()
 

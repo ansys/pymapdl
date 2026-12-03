@@ -603,31 +603,44 @@ class _CorePlottingMixin(_CoreMixinBase):
         >>> mapdl.eplot(graphics_backend=GraphicsBackend.MAPDL)
         >>> path = mapdl.screenshot(savefig="elements.png")
         """
-        pending_text = getattr(self, "_pending_plot_output", None)
-        if pending_text is None:
+        text = self._replot_as_png()
+        if not self.is_png_found(text):
+            raise MapdlRuntimeError(
+                "Unable to find plotted file in MAPDL command output. "
+                "One possible reason is that the graphics device is not correct. "
+                "Please check you are using FULL graphics device. "
+                "For example:\n"
+                ">>> mapdl.graphics('FULL')"
+                f"\nThe text output from MAPDL is:\n{text}"
+            )
+        return self._save_or_display_plot(text, savefig, default_name)
+
+    def _screenshot_from_output(
+        self, output: str, savefig: Optional[str], default_name: str
+    ) -> str | None:
+        """Save or display the PNG that a plot command reported in ``output``.
+
+        The output is passed in rather than stored on the instance, so
+        concurrent plot commands cannot read each other's output.
+        """
+        text = output
+        found = self.is_png_found(text)
+        if not found and self.file_type_for_plots != "PNG":
             text = self._replot_as_png()
-            if not self.is_png_found(text):
-                raise MapdlRuntimeError(
-                    "Unable to find plotted file in MAPDL command output. "
-                    "One possible reason is that the graphics device is not correct. "
-                    "Please check you are using FULL graphics device. "
-                    "For example:\n"
-                    ">>> mapdl.graphics('FULL')"
-                    f"\nThe text output from MAPDL is:\n{text}"
-                )
-        else:
-            text = pending_text
             found = self.is_png_found(text)
-            if not found and self.file_type_for_plots != "PNG":
-                text = self._replot_as_png()
-                found = self.is_png_found(text)
-            if not found:
-                warn(
-                    "The plot command did not write a PNG plot. "
-                    f"The text output from MAPDL is:\n{pending_text}",
-                    UserWarning,
-                )
-                return None
+        if not found:
+            warn(
+                "The plot command did not write a PNG plot. "
+                f"The text output from MAPDL is:\n{output}",
+                UserWarning,
+            )
+            return None
+        return self._save_or_display_plot(text, savefig, default_name)
+
+    def _save_or_display_plot(
+        self, text: str, savefig: Optional[str], default_name: str
+    ) -> str | None:
+        """Save or display the PNG that MAPDL reported in ``text``."""
         file_name = self._get_plot_name(text)
 
         if savefig:

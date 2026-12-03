@@ -143,7 +143,6 @@ class _CoreExecutionMixin(_CoreMixinBase):
     """Static responsibility mixin for the MAPDL core facade."""
 
     _blocked_commands: frozenset[str] = frozenset()
-    _pending_plot_output: str | None = None
 
     @property
     def blocked_commands(self) -> frozenset[str]:
@@ -668,12 +667,12 @@ class _CoreExecutionMixin(_CoreMixinBase):
         # special returns for certain geometry commands
         if short_cmd in plotting.PLOT_COMMANDS:
             self._log.debug("It is a plot command.")
-            self._pending_plot_output = text
             try:
-                return self.screenshot(savefig=savefig, default_name="plot")
+                return self._screenshot_from_output(
+                    text, savefig=savefig, default_name="plot"
+                )
             finally:
-                self._pending_plot_output = None
-                # ``screenshot`` runs ``/SHOW``; keep the plot command's output.
+                # The screenshot runs ``/SHOW``; keep the plot command's output.
                 self._response = response
 
         return self._response
