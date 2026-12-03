@@ -66,7 +66,7 @@ all = [
 ]
 
 tests = [
-  "ansys-dpf-core[graphics]==0.13.6",
+  "ansys-dpf-core[graphics]==0.16.3",
   "ansys-mapdl-reader==0.56.0",
   "ansys-tools-common[other]==0.5.4",
   "ansys-tools-visualization-interface==0.14.1",
@@ -89,13 +89,13 @@ tests = [
 ]
 
 doc = [
-  "ansys-dpf-core[graphics]==0.13.6",
+  "ansys-dpf-core[graphics]==0.16.3",
   "ansys-mapdl-reader==0.56.0",
   "ansys-sphinx-theme==1.12.1",
   "ansys-tools-visualization-interface==0.14.1",
   "grpcio==1.85.3",
   "imageio-ffmpeg==0.8.1",
-  "imageio==2.38.2",
+  "imageio==2.38.0",
   "jupyter==1.1.1",
   "jupyter_sphinx==0.5.3",
   "jupyterlab>=3.2.8",
