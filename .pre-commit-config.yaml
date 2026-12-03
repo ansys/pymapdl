@@ -1,6 +1,7 @@
 fail_fast: True
 
 repos:
+
 - repo: https://github.com/shellcheck-py/shellcheck-py
   rev: a6564f5d57444e123433a5c9af733e3975c77229  # frozen: v0.11.0.1-1
   hooks:
@@ -22,7 +23,7 @@ repos:
     - --start_year=2016
 
 - repo: https://github.com/pycqa/isort
-  rev: 5d9c96196def28a1819b6a755a669ec0a3add6aa  # frozen: 10.0.0b2
+  rev: eb62da318ea543b82340f3d0a52bc0509c7e626e  # frozen: 10.0.0b3
   hooks:
   - id: isort
 
@@ -40,7 +41,7 @@ repos:
           )
 
 - repo: https://github.com/adamchainz/blacken-docs
-  rev: dda8db18cfc68df532abf33b185ecd12d5b7b326  # frozen: 1.20.0
+  rev: 747ea8f09d32450954f378aa0ab083216822c379  # frozen: 1.21.0
   hooks:
   - id: blacken-docs
     additional_dependencies: [black==26.10.1]
@@ -91,7 +92,7 @@ repos:
 
 # this validates our github workflow files
 - repo: https://github.com/python-jsonschema/check-jsonschema
-  rev: 39478bf2c099a58683d3f1aedf675105318b078d  # frozen: 0.39.0
+  rev: d1da4c0f8c655437c971dd11256394e34b4dbedd  # frozen: 0.40.0
   hooks:
     - id: check-github-workflows
 
