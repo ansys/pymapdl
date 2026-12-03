@@ -1223,10 +1223,9 @@ class DPFResultCore:
         op = self._get_operator(result_field)
 
         # CS output
-        if not result_in_entity_cs:
-            op.inputs.bool_rotate_to_global.connect(True)
-        else:
-            op.inputs.bool_rotate_to_global.connect(False)
+        # Scalar results (such as temperature) have no rotation input
+        if hasattr(op.inputs, "bool_rotate_to_global"):
+            op.inputs.bool_rotate_to_global.connect(not result_in_entity_cs)
 
         # Setting time steps
         self._set_input_timestep_scope(op, rnum)
