@@ -52,11 +52,13 @@ VALID_FILE_TYPE_FOR_PLOT = VALID_DEVICES.copy()
 VALID_FILE_TYPE_FOR_PLOT.remove("CLOSE")
 VALID_FILE_TYPE_FOR_PLOT_LITERAL: TypeAlias = Literal["PNG", "TIFF", "VRML", "TERM"]
 # Displays print ``WRITTEN TO FILE file000.png`` (or blank before ``- RASTER MODE.``
-# right after switching from another device); reject other devices' files
-# (``file000.tif``) and ``SAVE``'s ``WRITTEN TO FILE NAME= file.db``.
+# right after switching from another device) on one line, not always the first;
+# reject other devices' files (``file000.tif``) and ``SAVE``'s
+# ``WRITTEN TO FILE NAME= file.db``.
 PNG_IS_WRITTEN_TO_FILE = re.compile(
-    r"WRITTEN TO FILE(?:\s+(?P<filename>\S+\.png)\b|\s+-\s+RASTER\s+MODE|\s*$)",
-    re.IGNORECASE,
+    r"WRITTEN[ \t]+TO[ \t]+FILE"
+    r"(?:[ \t]+(?P<filename>\S+\.png)\b|[ \t]+-[ \t]+RASTER[ \t]+MODE|[ \t]*\r?$)",
+    re.IGNORECASE | re.MULTILINE,
 )
 PLOT_COMMANDS = [
     # Single-frame display commands captured as Server Plot Screenshots.
