@@ -35,6 +35,16 @@ from ansys.mapdl.core.plotting import GraphicsBackend
 
 from . import _ExtendedMixinBase
 
+_PYTHON_PLOT_ANNOUNCED: set[str] = set()
+
+
+def _parse_kund(kund) -> int:
+    """Return the undisplaced shape key ``kund`` as 0, 1, or 2."""
+    key = str(kund).strip() or "0"
+    if key not in ("0", "1", "2"):
+        raise ValueError(f"'kund' must be 0, 1, or 2, not {kund!r}.")
+    return int(key)
+
 
 class _ExtendedPlottingCommandsMixin(_ExtendedMixinBase):
     """Static responsibility mixin for the extended MAPDL facade."""
@@ -954,6 +964,302 @@ class _ExtendedPlottingCommandsMixin(_ExtendedMixinBase):
             # otherwise, use MAPDL plotter
             with self._enable_interactive_plotting():
                 return self.run("EPLOT", **kwargs)
+
+    def _python_plot_requested(self, command, graphics_backend, **unsupported) -> bool:
+        """Return whether ``command`` draws a Python Plot, warning on fallback or first use."""
+        if graphics_backend is None:
+            graphics_backend = self._graphics_backend
+        if graphics_backend is not GraphicsBackend.PYVISTA or self._store_commands:
+            return False
+
+        ignored = [
+            name for name, value in unsupported.items() if value not in ("", None)
+        ]
+        if ignored:
+            warnings.warn(
+                f"The Python Plot of 'mapdl.{command}()' cannot use "
+                f"{', '.join(repr(name) for name in ignored)}. "
+                "Returning the MAPDL screenshot instead.",
+                UserWarning,
+                stacklevel=3,
+            )
+            return False
+
+        if command not in _PYTHON_PLOT_ANNOUNCED:
+            _PYTHON_PLOT_ANNOUNCED.add(command)
+            warnings.warn(
+                f"'mapdl.{command}()' now returns a Python Plot by default. "
+                "Pass 'graphics_backend=GraphicsBackend.MAPDL' to get the "
+                "MAPDL screenshot.",
+                FutureWarning,
+                stacklevel=3,
+            )
+        return True
+
+    def plnsol(
+        self,
+        item="",
+        comp="",
+        kund="",
+        fact="",
+        fileid="",
+        avg="",
+        datakey="",
+        *,
+        graphics_backend=None,
+        **kwargs,
+    ):
+        """Display solution results as continuous element contours.
+
+        APDL Command: PLNSOL
+
+        With ``graphics_backend=GraphicsBackend.PYVISTA`` (default), this method
+        draws the nodal values of the current result set on the displaced shape
+        of the selected elements as an interactive Python Plot. With
+        ``graphics_backend=GraphicsBackend.MAPDL``, it returns the MAPDL
+        screenshot.
+
+        Parameters
+        ----------
+        item : str
+            Label identifying the item, such as ``"U"`` or ``"S"``.
+
+        comp : str, optional
+            Component of the item, if required, such as ``"X"`` or ``"EQV"``.
+
+        kund : int or str, optional
+            Undisplaced shape key:
+
+            * ``0`` - Do not overlay the undisplaced shape (default).
+            * ``1`` - Overlay the undisplaced shape.
+            * ``2`` - Overlay the undisplaced edges.
+
+        fact, fileid, avg, datakey : str, optional
+            MAPDL-only arguments. If any of them is set, this method warns and
+            returns the MAPDL screenshot.
+
+        graphics_backend : GraphicsBackend, optional
+            Backend used to plot. Defaults to the current ``graphics_backend``
+            setting.
+
+        **kwargs
+            See :class:`ansys.mapdl.core.plotting.visualizer.MapdlPlotter` for
+            the keyword arguments applicable when plotting with
+            ``graphics_backend=GraphicsBackend.PYVISTA``.
+
+        Returns
+        -------
+        object
+            Plot display object when using the PyVista graphics backend, the
+            MAPDL screenshot otherwise.
+
+        Warns
+        -----
+        FutureWarning
+            On the first Python Plot drawn by this method in the process,
+            because this method used to return the MAPDL screenshot.
+
+        UserWarning
+            When an argument without a Python Plot equivalent is set.
+
+        Raises
+        ------
+        ValueError
+            If ``kund`` is not 0, 1, or 2 when drawing a Python Plot.
+
+        Notes
+        -----
+        The Python Plot uses the current result set and selection, and leaves
+        the selection unchanged. The shape is displaced by the ``/DSCALE``
+        multiplier. With ``/DSCALE`` set to ``AUTO`` (default), the largest
+        displacement is drawn as 5% of the model bounding box diagonal, which
+        can differ from the MAPDL screenshot.
+
+        Examples
+        --------
+        Plot the equivalent stress on the displaced shape, with the undisplaced
+        shape overlaid.
+
+        >>> mapdl.post1()
+        >>> mapdl.set(1, 1)
+        >>> mapdl.plnsol("S", "EQV", kund=1)
+
+        Get the MAPDL screenshot instead.
+
+        >>> mapdl.plnsol("S", "EQV", graphics_backend=GraphicsBackend.MAPDL)
+        """
+        if not self._python_plot_requested(
+            "plnsol",
+            graphics_backend,
+            fact=fact,
+            fileid=fileid,
+            avg=avg,
+            datakey=datakey,
+        ):
+            with self._enable_interactive_plotting():
+                return super().plnsol(
+                    item, comp, kund, fact, fileid, avg, datakey, **kwargs
+                )
+
+        kund = _parse_kund(kund)
+        kwargs.setdefault(
+            "scalar_bar_args", {"title": f"item: {item}\nComponent: {comp}"}
+        )
+        post = self.post_processing
+        return post._plot_point_scalars(
+            post.nodal_values(item, comp), kund=kund, **kwargs
+        )
+
+    def pletab(self, itlab="", avglab="", *, graphics_backend=None, **kwargs):
+        """Display element table items.
+
+        APDL Command: PLETAB
+
+        With ``graphics_backend=GraphicsBackend.PYVISTA`` (default), this method
+        draws the element table item, as defined with the ``ETABLE`` command,
+        on the displaced shape of the selected elements as an interactive
+        Python Plot. With ``graphics_backend=GraphicsBackend.MAPDL``, it returns
+        the MAPDL screenshot.
+
+        Parameters
+        ----------
+        itlab : str
+            User-defined label of the element table item to display.
+
+        avglab : str, optional
+            MAPDL-only averaging operation. If set, this method warns and
+            returns the MAPDL screenshot.
+
+        graphics_backend : GraphicsBackend, optional
+            Backend used to plot. Defaults to the current ``graphics_backend``
+            setting.
+
+        **kwargs
+            See :class:`ansys.mapdl.core.plotting.visualizer.MapdlPlotter` for
+            the keyword arguments applicable when plotting with
+            ``graphics_backend=GraphicsBackend.PYVISTA``.
+
+        Returns
+        -------
+        object
+            Plot display object when using the PyVista graphics backend, the
+            MAPDL screenshot otherwise.
+
+        Warns
+        -----
+        FutureWarning
+            On the first Python Plot drawn by this method in the process,
+            because this method used to return the MAPDL screenshot.
+
+        UserWarning
+            When ``avglab`` is set.
+
+        Notes
+        -----
+        The Python Plot draws one value per element, uses the current
+        selection, and leaves it unchanged. The shape is displaced by the
+        ``/DSCALE`` multiplier. With ``/DSCALE`` set to ``AUTO`` (default), the
+        largest displacement is drawn as 5% of the model bounding box diagonal,
+        which can differ from the MAPDL screenshot.
+
+        Examples
+        --------
+        Plot the element equivalent stress.
+
+        >>> mapdl.post1()
+        >>> mapdl.set(1, 1)
+        >>> mapdl.etable("SEQV", "S", "EQV")
+        >>> mapdl.pletab("SEQV")
+
+        Get the MAPDL screenshot instead.
+
+        >>> mapdl.pletab("SEQV", graphics_backend=GraphicsBackend.MAPDL)
+        """
+        if not self._python_plot_requested("pletab", graphics_backend, avglab=avglab):
+            with self._enable_interactive_plotting():
+                return super().pletab(itlab, avglab, **kwargs)
+
+        kwargs.setdefault("scalar_bar_args", {"title": itlab})
+        post = self.post_processing
+        return post._plot_cell_scalars(
+            post._edof_rst("ETAB", itlab)[post.selected_elements], kund=0, **kwargs
+        )
+
+    def pldisp(self, kund="", *, graphics_backend=None, **kwargs):
+        """Display the displaced structure.
+
+        APDL Command: PLDISP
+
+        With ``graphics_backend=GraphicsBackend.PYVISTA`` (default), this method
+        draws the displaced shape of the selected elements for the current
+        result set as an interactive Python Plot. With
+        ``graphics_backend=GraphicsBackend.MAPDL``, it returns the MAPDL
+        screenshot.
+
+        Parameters
+        ----------
+        kund : int or str, optional
+            Undisplaced shape key:
+
+            * ``0`` - Display only the displaced shape (default).
+            * ``1`` - Overlay the undisplaced shape.
+            * ``2`` - Overlay the undisplaced edges.
+
+        graphics_backend : GraphicsBackend, optional
+            Backend used to plot. Defaults to the current ``graphics_backend``
+            setting.
+
+        **kwargs
+            See :class:`ansys.mapdl.core.plotting.visualizer.MapdlPlotter` for
+            the keyword arguments applicable when plotting with
+            ``graphics_backend=GraphicsBackend.PYVISTA``.
+
+        Returns
+        -------
+        object
+            Plot display object when using the PyVista graphics backend, the
+            MAPDL screenshot otherwise.
+
+        Warns
+        -----
+        FutureWarning
+            On the first Python Plot drawn by this method in the process,
+            because this method used to return the MAPDL screenshot.
+
+        Raises
+        ------
+        ValueError
+            If ``kund`` is not 0, 1, or 2 when drawing a Python Plot.
+
+        Notes
+        -----
+        The Python Plot uses the current selection and leaves it unchanged.
+        The shape is displaced by the ``/DSCALE`` multiplier. With ``/DSCALE``
+        set to ``AUTO`` (default), the largest displacement is drawn as 5% of
+        the model bounding box diagonal, which can differ from the MAPDL
+        screenshot. Use ``/DSCALE,1,1`` for a true-scale plot.
+
+        Examples
+        --------
+        Plot the displaced shape over the undisplaced edges, ten times
+        magnified.
+
+        >>> mapdl.post1()
+        >>> mapdl.set(1, 1)
+        >>> mapdl.slashdscale(1, 10)
+        >>> mapdl.pldisp(2)
+
+        Get the MAPDL screenshot instead.
+
+        >>> mapdl.pldisp(graphics_backend=GraphicsBackend.MAPDL)
+        """
+        if not self._python_plot_requested("pldisp", graphics_backend):
+            with self._enable_interactive_plotting():
+                return super().pldisp(kund, **kwargs)
+
+        kund = _parse_kund(kund)
+        kwargs.setdefault("show_edges", True)
+        return self.post_processing._plot_displaced_shape(kund, **kwargs)
 
     @wraps(_MapdlCore.cmplot)
     def cmplot(self, label: str = "", entity: str = "", keyword: str = "", **kwargs):
