@@ -1458,6 +1458,14 @@ def test_result_plot_announces_python_plot_once(offline_mapdl, method, args, com
     offline_mapdl.run.assert_not_called()
 
 
+@pytest.mark.parametrize("avglab", ["NOAV", "noav"])
+def test_pletab_noav_draws_python_plot(offline_mapdl, avglab):
+    with pytest.warns(FutureWarning):
+        offline_mapdl.pletab("SEQV", avglab)
+
+    offline_mapdl.run.assert_not_called()
+
+
 @pytest.mark.parametrize("method,args,command", RESULT_PLOTS)
 def test_result_plot_non_interactive_sends_command(
     offline_mapdl, method, args, command

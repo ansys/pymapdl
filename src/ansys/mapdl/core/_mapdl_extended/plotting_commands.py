@@ -1127,8 +1127,9 @@ class _ExtendedPlottingCommandsMixin(_ExtendedMixinBase):
             User-defined label of the element table item to display.
 
         avglab : str, optional
-            MAPDL-only averaging operation. If set, this method warns and
-            returns the MAPDL screenshot.
+            Averaging operation. ``"NOAV"`` (default) draws one value per
+            element. ``"AVG"`` is MAPDL-only, so this method warns and returns
+            the MAPDL screenshot.
 
         graphics_backend : GraphicsBackend, optional
             Backend used to plot. Defaults to the current ``graphics_backend``
@@ -1152,7 +1153,7 @@ class _ExtendedPlottingCommandsMixin(_ExtendedMixinBase):
             because this method used to return the MAPDL screenshot.
 
         UserWarning
-            When ``avglab`` is set.
+            When ``avglab`` is ``"AVG"``.
 
         Notes
         -----
@@ -1175,7 +1176,8 @@ class _ExtendedPlottingCommandsMixin(_ExtendedMixinBase):
 
         >>> mapdl.pletab("SEQV", graphics_backend=GraphicsBackend.MAPDL)
         """
-        if not self._python_plot_requested("pletab", graphics_backend, avglab=avglab):
+        averaged = "" if str(avglab).strip().upper() == "NOAV" else avglab
+        if not self._python_plot_requested("pletab", graphics_backend, avglab=averaged):
             with self._enable_interactive_plotting():
                 return super().pletab(itlab, avglab, **kwargs)
 
