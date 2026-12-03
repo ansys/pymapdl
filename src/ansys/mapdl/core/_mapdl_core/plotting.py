@@ -62,6 +62,9 @@ PLOT_COMMANDS = [
     # Single-frame display commands captured as Server Plot Screenshots.
     # Animations (AN*), plot settings (/PLO, PLCP, PLTI) and the Removed
     # EDFPLOT are deliberately excluded.
+    # Commands with a Python override (APLO, EPLO, KPLO, LPLO, NPLO, VPLO,
+    # CMPL) reach this list only on the MAPDL graphics backend; every other
+    # command has no PyVista equivalent yet, so it always renders on MAPDL.
     "*VPL",
     "/REP",
     "APLO",
