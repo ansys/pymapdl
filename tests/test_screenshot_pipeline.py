@@ -52,7 +52,6 @@ class ScriptedMapdl(_MapdlExtended):
         self._ignore_errors = False
         self._file_type_for_plots = "PNG"
         self._show_matplotlib_figures = False
-        self._pending_plot_output = None
         self.workdir = workdir
         self.sent = []
         self.plot_index = 0
@@ -102,6 +101,10 @@ def fake(tmp_path):
         "ALL CURRENT ANSYS DATA WRITTEN TO FILE NAME= file.db",
         "CUMULATIVE DISPLAY NUMBER   1 WRITTEN TO FILE file000.tif  - RASTER MODE.",
         "PUT VPLO DISPLAY ON VRML FILE file00.wrl - RASTER MODE.",
+        # Multiline output where only other devices' files or ``SAVE`` appear.
+        " PRODUCE NODAL PLOT\n DISPLAY WRITTEN TO FILE file000.tif - RASTER MODE.\n",
+        " PRODUCE VOLUME PLOT\n PUT VPLO DISPLAY ON VRML FILE file00.wrl\n done",
+        " SAVE ALL\n ALL CURRENT ANSYS DATA WRITTEN TO FILE NAME= file.db\n FOR POSSIBLE RESUME",
     ],
 )
 def test_is_png_found_rejects_text_without_a_display_file(fake, text):
@@ -115,11 +118,37 @@ def test_is_png_found_rejects_text_without_a_display_file(fake, text):
         "POST1 DISPLAY WRITTEN TO FILE file002.png",
         "CUMULATIVE DISPLAY NUMBER   1 WRITTEN TO FILE file000.png  - RASTER MODE.",
         "CUMULATIVE DISPLAY NUMBER   1 WRITTEN TO FILE                   - RASTER MODE.",
-        "PREP7 DISPLAY WRITTEN TO FILE\n my_job000.png",
+        # Bare ``WRITTEN TO FILE`` ending a middle line, not the whole text.
+        " PRODUCE ELEMENT PLOT\n PREP7 DISPLAY WRITTEN TO FILE   \n DONE",
+        " PRODUCE ELEMENT PLOT\n PREP7 DISPLAY WRITTEN TO FILE\r\n DONE",
     ],
 )
 def test_is_png_found_detects_display_file_output(fake, text):
     assert fake.is_png_found(text) is True
+
+
+@pytest.mark.parametrize(
+    "text,filename",
+    [
+        ("DISPLAY WRITTEN TO FILE file002.png", "file002.png"),
+        (
+            " PRODUCE NODAL PLOT IN DSYS=      0\n"
+            " CONTOUR RANGE = 0 TO 1\n"
+            " POST1 DISPLAY WRITTEN TO FILE file007.png  - RASTER MODE.\n"
+            " NEXT LINE",
+            "file007.png",
+        ),
+        # A name on the next line is not the display file's name.
+        (
+            " PRODUCE PLOT\n DISPLAY WRITTEN TO FILE\n file009.png",
+            None,
+        ),
+    ],
+)
+def test_png_filename_is_read_from_its_own_line_only(text, filename):
+    from ansys.mapdl.core._mapdl_core.plotting import PNG_IS_WRITTEN_TO_FILE
+
+    assert PNG_IS_WRITTEN_TO_FILE.search(text)["filename"] == filename
 
 
 def test_plot_command_saves_the_png_it_wrote_without_replot(fake, tmp_path):
@@ -130,7 +159,6 @@ def test_plot_command_saves_the_png_it_wrote_without_replot(fake, tmp_path):
     assert out.read_bytes() == b"EPLOT frame"
     assert fake.replots == []
     assert "DISPLAY WRITTEN TO FILE file000.png" in fake._response
-    assert fake._pending_plot_output is None
 
 
 def test_plot_command_without_a_frame_warns_instead_of_returning_a_stale_png(
@@ -314,6 +342,23 @@ def test_local_screenshot_path_sorts_numbered_plots_numerically(
         (tmp_path / name).write_bytes(b"png")
 
     assert os.path.basename(fake._screenshot_path()) == expected
+
+
+@pytest.mark.parametrize(
+    "files,target,expected",
+    [
+        # Unnumbered names only: lexicographic order picks the last one.
+        (["file_a.png", "file_c.png", "file_b.png", "other.png"], None, "file_c.png"),
+        # A numbered name wins over any unnumbered name.
+        (["file_z.png", "file001.png", "file_a.png"], None, "file001.png"),
+        # The name MAPDL reported wins even when it is not the latest.
+        (["file_a.png", "file_c.png"], "file_a.png", "file_a.png"),
+    ],
+)
+def test_pick_screenshot_name_falls_back_to_lexicographic_order(
+    fake, files, target, expected
+):
+    assert fake._pick_screenshot_name(files, target) == expected
 
 
 def test_local_screenshot_path_without_png_raises(fake, tmp_path):
