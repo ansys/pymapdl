@@ -148,6 +148,34 @@ Each of these creates a Matplotlib figure and pause execution.
 For more information on plotting functions, see :ref:`ref_plotting_api`.
 
 
+MAPDL display commands without a PyVista equivalent
+---------------------------------------------------
+Display commands such as ``PLNSOL``, ``PLDISP``, ``PLVECT``, ``PLPATH``,
+``MPPLOT``, ``*VPLOT`` and ``/REPLOT`` have no PyVista equivalent, so they always
+use the MAPDL graphics backend. These methods show the image that MAPDL writes
+and return ``None``. If you pass ``savefig``, they save the image and return its
+path. MAPDL's text output from the command remains available in the
+:attr:`Mapdl.last_response <ansys.mapdl.core.Mapdl.last_response>` attribute.
+
+.. code:: pycon
+
+    >>> mapdl.post1()
+    >>> mapdl.set("last")
+    >>> path = mapdl.pldisp(savefig="pldisp.png")
+
+Retrieving the image takes extra work for each command: two ``/SHOW`` calls, a
+directory listing, and an image read, plus a file download when MAPDL runs on a
+remote machine. To skip this work, for example in a loop, use one of these
+options:
+
+- Run the commands inside the
+  :attr:`Mapdl.non_interactive <ansys.mapdl.core.Mapdl.non_interactive>` context.
+  The commands return ``None``, and MAPDL's text output for the whole block is in the
+  :attr:`Mapdl.last_response <ansys.mapdl.core.Mapdl.last_response>` attribute
+  after the block.
+- Pass ``mute=True`` when you need neither the image nor the text output.
+
+
 Plotting keyword options
 ------------------------
 When ``graphics_backend=GraphicsBackend.PYVISTA``, which is the default, all MAPDL plotting

@@ -23,7 +23,6 @@
 
 """The plotting MAPDL core responsibility mixin."""
 
-import glob
 import os
 import pathlib
 import re
@@ -52,36 +51,67 @@ VALID_DEVICES_LITERAL: TypeAlias = Literal["PNG", "TIFF", "VRML", "TERM", "CLOSE
 VALID_FILE_TYPE_FOR_PLOT = VALID_DEVICES.copy()
 VALID_FILE_TYPE_FOR_PLOT.remove("CLOSE")
 VALID_FILE_TYPE_FOR_PLOT_LITERAL: TypeAlias = Literal["PNG", "TIFF", "VRML", "TERM"]
-PNG_IS_WRITTEN_TO_FILE = re.compile("WRITTEN TO FILE")
+# Displays print ``WRITTEN TO FILE file000.png`` (or blank before ``- RASTER MODE.``
+# right after switching from another device) on one line, not always the first;
+# reject other devices' files (``file000.tif``) and ``SAVE``'s
+# ``WRITTEN TO FILE NAME= file.db``.
+PNG_IS_WRITTEN_TO_FILE = re.compile(
+    r"WRITTEN[ \t]+TO[ \t]+FILE"
+    r"(?:[ \t]+(?P<filename>\S+\.png)\b|[ \t]+-[ \t]+RASTER[ \t]+MODE|[ \t]*\r?$)",
+    re.IGNORECASE | re.MULTILINE,
+)
 PLOT_COMMANDS = [
+    # Single-frame display commands captured as Server Plot Screenshots.
+    # Animations (AN*), plot settings (/PLO, PLCP, PLTI) and the Removed
+    # EDFPLOT are deliberately excluded.
+    # Commands with a Python override (APLO, EPLO, KPLO, LPLO, NPLO, VPLO,
+    # CMPL) reach this list only on the MAPDL graphics backend; every other
+    # command has no PyVista equivalent yet, so it always renders on MAPDL.
+    "*VPL",
+    "/REP",
     "APLO",
+    "CMPL",
     "EPLO",
+    "FSPL",
+    "GPLO",
     "KPLO",
+    "LAYP",
     "LPLO",
+    "MDPL",
+    "MPPL",
     "NPLO",
+    "PLAS",
+    "PLCA",
+    "PLCF",
+    "PLCH",
+    "PLCI",
+    "PLCK",
+    "PLCR",
+    "PLDI",
     "PLES",
+    "PLET",
+    "PLF2",
+    "PLFA",
+    "PLGE",
+    "PLLS",
+    "PLMA",
+    "PLMC",
+    "PLNE",
     "PLNS",
+    "PLOR",
+    "PLPA",  # PLPAGM, PLPATH
+    "PLSE",
+    "PLTR",
     "PLVA",
+    "PLVE",
+    "PLZZ",
     "PSDG",
     "SECP",
     "SPGR",
-    "TBPL",
-    "VPLO",
-]
-
-
-PLOT_COMMANDS = [
-    "APLO",
-    "EPLO",
-    "KPLO",
-    "LPLO",
-    "NPLO",
-    "PLES",
-    "PLNS",
-    "PLVA",
-    "PSDG",
-    "SECP",
-    "SPGR",
+    "SPLO",
+    "SUPL",
+    "SVPL",
+    "TBFP",
     "TBPL",
     "VPLO",
 ]
@@ -382,8 +412,7 @@ class _CorePlottingMixin(_CoreMixinBase):
         return _InteractivePlottingContext(self, pixel_res)
 
     def is_png_found(self, text: str) -> bool:
-        # findall returns None if there is no match
-        return PNG_IS_WRITTEN_TO_FILE.findall(text) is not None
+        return bool(PNG_IS_WRITTEN_TO_FILE.search(text))
 
     def _restore_plot_device(
         self,
@@ -400,41 +429,30 @@ class _CorePlottingMixin(_CoreMixinBase):
         )
 
     def _get_plot_name(self, text: str) -> str:
-        """Obtain the plot filename."""
+        """Return the local path of the PNG that MAPDL reported in ``text``."""
         self._log.debug(f"Output from terminal used to find plot name: {text}")
 
-        if self.is_png_found(text):
-            # flush graphics writer
-            previous_device = self.file_type_for_plots
-            try:
-                self.show("CLOSE", mute=True)
-                # self.show("PNG", mute=True)
-                filename = self._screenshot_path()
-            finally:
-                self._restore_plot_device(
-                    previous_device,
-                    primary_exception=sys.exc_info()[1],
-                )
-            self._log.debug(f"Screenshot at: {filename}")
-
-            if os.path.isfile(filename):
-                return filename
-            else:  # pragma: no cover
-                raise MapdlRuntimeError(f"Unable to find screenshot at {filename}")
-        else:
-            raise MapdlRuntimeError(
-                "Unable to find plotted file in MAPDL command output. "
-                "One possible reason is that the graphics device is not correct. "
-                "Please check you are using FULL graphics device. "
-                "For example:\n"
-                ">>> mapdl.graphics('FULL')"
-                f"\nThe text output from MAPDL is:\n{text}"
+        match = PNG_IS_WRITTEN_TO_FILE.search(text)
+        # flush graphics writer
+        previous_device = self.file_type_for_plots
+        try:
+            self.show("CLOSE", mute=True)
+            filename = self._screenshot_path(match and match["filename"])
+        finally:
+            self._restore_plot_device(
+                previous_device,
+                primary_exception=sys.exc_info()[1],
             )
+        self._log.debug(f"Screenshot at: {filename}")
+
+        if os.path.isfile(filename):
+            return filename
+        else:  # pragma: no cover
+            raise MapdlRuntimeError(f"Unable to find screenshot at {filename}")
 
     def _display_plot(self, filename: str) -> None:
         """Display the last generated plot (*.png) from MAPDL"""
         import matplotlib.image as mpimg
-        import matplotlib.pyplot as plt
 
         def in_ipython():
             # from scooby.in_ipython
@@ -446,18 +464,28 @@ class _CorePlottingMixin(_CoreMixinBase):
 
         self._log.debug("A screenshot file has been found.")
         img = mpimg.imread(filename)
-        plt.imshow(img)
-        plt.axis("off")
+        if self._show_matplotlib_figures:
+            import matplotlib.pyplot as plt
 
-        if self._show_matplotlib_figures:  # pragma: no cover
             self._log.debug("Using Matplotlib to plot")
-            plt.show()  # consider in-line plotting
-
-        if in_ipython():
-            self._log.debug("Using ipython")
+            fig, ax = plt.subplots()
+            try:
+                ax.imshow(img)
+                ax.axis("off")
+                plt.show()  # consider in-line plotting
+            finally:
+                plt.close(fig)
+        elif in_ipython():
             from IPython.display import display
+            from matplotlib.figure import Figure
 
-            display(plt.gcf())
+            self._log.debug("Using ipython")
+            # A pyplot-free ``Figure`` never starts a GUI backend such as TkAgg.
+            fig = Figure()
+            ax = fig.subplots()
+            ax.imshow(img)
+            ax.axis("off")
+            display(fig)
 
     def _download_plot(
         self, filename: str, plot_name: str, default_name: str = "plot"
@@ -503,11 +531,35 @@ class _CorePlottingMixin(_CoreMixinBase):
         else:
             return os.path.basename(plot_path_)
 
-    def _screenshot_path(self):
-        """Return last filename based on the current jobname"""
-        filenames = glob.glob(str(self.directory / f"{self.jobname}*.png"))
-        filenames.sort()
-        return filenames[-1]
+    def _screenshot_path(self, target_name: Optional[str] = None) -> str:
+        """Return the local path of ``target_name`` or of the latest jobname PNG."""
+        name = self._pick_screenshot_name(os.listdir(self.directory), target_name)
+        return os.path.join(self.directory, name)
+
+    def _pick_screenshot_name(
+        self, filenames: list[str], target_name: Optional[str]
+    ) -> str:
+        """Pick ``target_name`` if listed, else the highest ``<jobname><digits>.png``."""
+        if target_name and os.path.basename(target_name) in filenames:
+            return os.path.basename(target_name)
+
+        jobname = self.jobname
+        candidates = [
+            name
+            for name in filenames
+            if name.startswith(jobname) and name.endswith(".png")
+        ]
+        numbered = re.compile(rf"{re.escape(jobname)}(\d+)\.png")
+        numbered_pngs = [
+            (int(m[1]), m[0]) for name in candidates if (m := numbered.fullmatch(name))
+        ]
+        if numbered_pngs:
+            return max(numbered_pngs)[1]
+        if candidates:
+            return max(candidates)
+        raise MapdlRuntimeError(
+            f"No '{jobname}*.png' screenshot found in the MAPDL working directory."
+        )
 
     def screenshot(
         self, savefig: Optional[str] = None, default_name: str = "mapdl_screenshot"
@@ -516,9 +568,13 @@ class _CorePlottingMixin(_CoreMixinBase):
 
         Parameters
         ----------
-        savefig : Optional[str], optional
+        savefig : str, optional
             Name of or path to the screenshot file.
-            The default is ``None``.
+            The default is ``None``, in which case the screenshot is displayed
+            instead of saved.
+        default_name : str, optional
+            File stem used when ``savefig`` is ``True`` or a directory.
+            The default is ``"mapdl_screenshot"``.
 
         Returns
         -------
@@ -527,21 +583,75 @@ class _CorePlottingMixin(_CoreMixinBase):
 
         Raises
         ------
+        MapdlRuntimeError
+            If MAPDL does not report writing a PNG file, for example because
+            the graphics device is not ``FULL``.
         FileNotFoundError
             If the path given in the ``savefig`` parameter is not found or is not consistent.
         ValueError
             If given a wrong type for the ``savefig`` parameter.
+
+        Warns
+        -----
+        UserWarning
+            If the preceding plot command did not write a PNG file.
+
+        Notes
+        -----
+        MAPDL display commands without a PyVista equivalent, such as
+        ``PLDISP``, retrieve their image the same way. Each call runs two ``/SHOW``
+        commands, lists the working directory, and reads the image, plus a
+        download when MAPDL is remote. To skip this cost, run the commands in
+        :attr:`Mapdl.non_interactive <ansys.mapdl.core.Mapdl.non_interactive>`
+        and read :attr:`Mapdl.last_response <ansys.mapdl.core.Mapdl.last_response>`
+        afterwards, or pass ``mute=True`` if you need no output at all.
+
+        Examples
+        --------
+        Save the current display to a PNG file.
+
+        >>> mapdl.eplot(graphics_backend=GraphicsBackend.MAPDL)
+        >>> path = mapdl.screenshot(savefig="elements.png")
         """
-        previous_device = self.file_type_for_plots
-        try:
-            self.show("PNG")
-            out_ = self.replot()
-        finally:
-            self._restore_plot_device(
-                previous_device,
-                primary_exception=sys.exc_info()[1],
+        text = self._replot_as_png()
+        if not self.is_png_found(text):
+            raise MapdlRuntimeError(
+                "Unable to find plotted file in MAPDL command output. "
+                "One possible reason is that the graphics device is not correct. "
+                "Please check you are using FULL graphics device. "
+                "For example:\n"
+                ">>> mapdl.graphics('FULL')"
+                f"\nThe text output from MAPDL is:\n{text}"
             )
-        file_name = self._get_plot_name(out_)
+        return self._save_or_display_plot(text, savefig, default_name)
+
+    def _screenshot_from_output(
+        self, output: str, savefig: Optional[str], default_name: str
+    ) -> str | None:
+        """Save or display the PNG that a plot command reported in ``output``.
+
+        The output is passed in rather than stored on the instance, so
+        concurrent plot commands cannot read each other's output.
+        """
+        text = output
+        found = self.is_png_found(text)
+        if not found and self.file_type_for_plots != "PNG":
+            text = self._replot_as_png()
+            found = self.is_png_found(text)
+        if not found:
+            warn(
+                "The plot command did not write a PNG plot. "
+                f"The text output from MAPDL is:\n{output}",
+                UserWarning,
+            )
+            return None
+        return self._save_or_display_plot(text, savefig, default_name)
+
+    def _save_or_display_plot(
+        self, text: str, savefig: Optional[str], default_name: str
+    ) -> str | None:
+        """Save or display the PNG that MAPDL reported in ``text``."""
+        file_name = self._get_plot_name(text)
 
         if savefig:
             return self._download_plot(file_name, savefig, default_name=default_name)
@@ -549,3 +659,19 @@ class _CorePlottingMixin(_CoreMixinBase):
             self._display_plot(file_name)
         else:
             self._log.debug("Since matplolib is not installed, images are not shown.")
+
+    def _replot_as_png(self) -> str:
+        """Redraw the last display on the ``PNG`` device and return MAPDL's output."""
+        previous_device = self.file_type_for_plots
+        try:
+            self.show("PNG")
+            # Raw ``_run`` so ``/REP`` in ``PLOT_COMMANDS`` cannot recurse here.
+            text = self._run("/REPLOT,", mute=False)
+            if not self.ignore_errors:
+                self._raise_errors(text)
+            return text
+        finally:
+            self._restore_plot_device(
+                previous_device,
+                primary_exception=sys.exc_info()[1],
+            )
