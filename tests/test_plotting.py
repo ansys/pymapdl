@@ -22,8 +22,10 @@
 
 """Unit tests regarding plotting."""
 
+from contextlib import nullcontext
 import os
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+import warnings
 
 import numpy as np
 import pytest
@@ -1387,6 +1389,232 @@ def test_plvar(mapdl, coupled_example):
     with patch("ansys.mapdl.core.Mapdl.screenshot") as mock_screenshot:
         mapdl.plvar(4, 5)
         mock_screenshot.assert_called_once()
+
+
+RESULT_PLOTS = [
+    ("plnsol", ("U", "X"), "PLNSOL,U,X,,,,,"),
+    ("pletab", ("SEQV",), "PLETAB,SEQV,"),
+    ("pldisp", (), "PLDISP,"),
+]
+
+
+@pytest.fixture
+def offline_mapdl(monkeypatch):
+    from ansys.mapdl.core._mapdl_extended import plotting_commands
+    from ansys.mapdl.core.mapdl_grpc import MapdlGrpc
+
+    monkeypatch.setattr(plotting_commands, "_PYTHON_PLOT_ANNOUNCED", set())
+    mapdl = MapdlGrpc.__new__(MapdlGrpc)
+    mapdl._exited = False
+    mapdl._store_commands = False
+    mapdl._graphics_backend = GraphicsBackend.PYVISTA
+    mapdl._post_object = MagicMock()
+    mapdl.run = MagicMock(return_value="screenshot")
+    mapdl._enable_interactive_plotting = nullcontext
+    return mapdl
+
+
+@pytest.mark.parametrize("method,args,command", RESULT_PLOTS)
+def test_result_plot_mapdl_backend_sends_command(offline_mapdl, method, args, command):
+    out = getattr(offline_mapdl, method)(*args, graphics_backend=GraphicsBackend.MAPDL)
+
+    assert out == "screenshot"
+    offline_mapdl.run.assert_called_once_with(command)
+    assert not offline_mapdl._post_object.mock_calls
+
+
+@pytest.mark.parametrize(
+    "method,kwargs,command",
+    [
+        ("plnsol", {"item": "S", "comp": "EQV", "fact": 2}, "PLNSOL,S,EQV,,2,,,"),
+        ("plnsol", {"item": "NRRE", "comp": "FX", "fileid": 3}, "PLNSOL,NRRE,FX,,,3,,"),
+        ("plnsol", {"item": "U", "comp": "X", "avg": "AVG"}, "PLNSOL,U,X,,,,AVG,"),
+        ("plnsol", {"item": "S", "comp": "X", "datakey": "NAR"}, "PLNSOL,S,X,,,,,NAR"),
+        ("pletab", {"itlab": "SEQV", "avglab": "AVG"}, "PLETAB,SEQV,AVG"),
+    ],
+)
+def test_result_plot_unsupported_argument_falls_back_to_screenshot(
+    offline_mapdl, method, kwargs, command
+):
+    unsupported = list(kwargs)[-1]
+    with pytest.warns(UserWarning, match=unsupported) as record:
+        out = getattr(offline_mapdl, method)(**kwargs)
+
+    assert [each.category for each in record] == [UserWarning]
+    assert out == "screenshot"
+    offline_mapdl.run.assert_called_once_with(command)
+    assert not offline_mapdl._post_object.mock_calls
+
+
+@pytest.mark.parametrize("method,args,command", RESULT_PLOTS)
+def test_result_plot_announces_python_plot_once(offline_mapdl, method, args, command):
+    with pytest.warns(FutureWarning, match="GraphicsBackend.MAPDL"):
+        getattr(offline_mapdl, method)(*args)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        getattr(offline_mapdl, method)(*args)
+
+    offline_mapdl.run.assert_not_called()
+
+
+@pytest.mark.parametrize("avglab", ["NOAV", "noav"])
+def test_pletab_noav_draws_python_plot(offline_mapdl, avglab):
+    with pytest.warns(FutureWarning):
+        offline_mapdl.pletab("SEQV", avglab)
+
+    offline_mapdl.run.assert_not_called()
+
+
+@pytest.mark.parametrize("method,args,command", RESULT_PLOTS)
+def test_result_plot_non_interactive_sends_command(
+    offline_mapdl, method, args, command
+):
+    offline_mapdl._store_commands = True
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        getattr(offline_mapdl, method)(*args)
+
+    offline_mapdl.run.assert_called_once_with(command)
+
+
+@pytest.mark.parametrize(
+    "method,args", [("plnsol", ("U", "X", 3)), ("pldisp", (5,)), ("pldisp", ("1.5",))]
+)
+def test_result_plot_rejects_unknown_kund(offline_mapdl, method, args):
+    with pytest.raises(ValueError, match="kund"):
+        getattr(offline_mapdl, method)(*args)
+
+    offline_mapdl.run.assert_not_called()
+
+
+@pytest.fixture
+def structural_result(mapdl, solved_box):
+    mapdl.post1()
+    mapdl.set(1, 1)
+    yield
+    mapdl.slashdscale(1, "AUTO")
+
+
+def _node_rows(mapdl, mesh):
+    """Return the rows of ``mapdl.mesh.nodes`` matching the points of ``mesh``."""
+    return np.searchsorted(mapdl.mesh.nnum, mesh["ansys_node_num"])
+
+
+def _plotted_meshes(pl):
+    meshes = pl.get_meshes_from_plotter()
+    pl.scene.close()
+    return meshes
+
+
+def _plotted_scalars(pl):
+    """Return the last mesh added to ``pl`` and the scalars it is colored by."""
+    mesh = pl.scene.mapper.dataset
+    values = mesh[pl.scene.mapper.array_name]
+    pl.scene.close()
+    return mesh, values
+
+
+@pytest.mark.parametrize("dmult", ["10", "AUTO", "OFF"])
+def test_pldisp_python_plot_follows_dscale(mapdl, structural_result, dmult):
+    mapdl.slashdscale(1, dmult)
+    (displaced,) = _plotted_meshes(mapdl.pldisp(return_plotter=True))
+
+    rows = _node_rows(mapdl, displaced)
+    shift = displaced.points - mapdl.mesh.nodes[rows]
+    disp = mapdl.post_processing.nodal_displacement("ALL")
+    diagonal = np.linalg.norm(np.ptp(mapdl.mesh.nodes, axis=0))
+    expected_max = {
+        "10": 10 * np.linalg.norm(disp, axis=1).max(),
+        "AUTO": 0.05 * diagonal,
+        "OFF": 0.0,
+    }[dmult]
+
+    assert np.isclose(np.linalg.norm(shift, axis=1).max(), expected_max, rtol=1e-6)
+    if dmult == "10":
+        np.testing.assert_allclose(shift, 10 * disp[rows], rtol=1e-6, atol=1e-15)
+
+
+@pytest.mark.parametrize("kund,n_meshes", [(0, 1), ("", 1), (1, 2), ("2", 2)])
+def test_pldisp_kund_overlays_undisplaced_shape(
+    mapdl, structural_result, kund, n_meshes
+):
+    mapdl.slashdscale(1, 1e6)
+    meshes = _plotted_meshes(mapdl.pldisp(kund, return_plotter=True))
+
+    assert len(meshes) == n_meshes
+    displaced, overlay = meshes[0], meshes[-1]
+    assert not np.allclose(
+        displaced.points, mapdl.mesh.nodes[_node_rows(mapdl, displaced)]
+    )
+    if n_meshes == 2:
+        np.testing.assert_allclose(
+            overlay.points, mapdl.mesh.nodes[_node_rows(mapdl, overlay)]
+        )
+    if str(kund) == "2":
+        assert overlay.n_lines == overlay.n_cells > 0
+
+
+def test_plnsol_python_plot_contours_displaced_shape(mapdl, structural_result):
+    mapdl.slashdscale(1, 10)
+    displaced, values = _plotted_scalars(mapdl.plnsol("U", "X", return_plotter=True))
+
+    rows = _node_rows(mapdl, displaced)
+    disp = mapdl.post_processing.nodal_displacement("ALL")
+    np.testing.assert_allclose(values, disp[rows, 0])
+    np.testing.assert_allclose(
+        displaced.points - mapdl.mesh.nodes[rows], 10 * disp[rows], atol=1e-15
+    )
+
+
+def test_pletab_python_plot_keeps_selection(mapdl, structural_result):
+    mapdl.etable("SEQV", "S", "EQV")
+    mapdl.esel("S", "ELEM", "", 1, 3)
+    selected = mapdl.mesh.enum.copy()
+    nodes = mapdl.mesh.nnum.copy()
+    seqv = mapdl.post_processing.element_values("S", "EQV")
+
+    displaced, values = _plotted_scalars(mapdl.pletab("SEQV", return_plotter=True))
+
+    elems = displaced["ansys_elem_num"]
+    assert set(elems) <= set(selected)
+    np.testing.assert_allclose(values, seqv[np.searchsorted(selected, elems)])
+    np.testing.assert_array_equal(mapdl.mesh.enum, selected)
+    np.testing.assert_array_equal(mapdl.mesh.nnum, nodes)
+
+
+def test_result_plot_without_displacement_dof(mapdl, cleared):
+    mapdl.et(1, "SOLID70")
+    mapdl.block(0, 1, 0, 1, 0, 1)
+    mapdl.esize(0.5)
+    mapdl.vmesh("ALL")
+    mapdl.mp("KXX", 1, 10)
+    mapdl.nsel("S", "LOC", "Z", 0)
+    mapdl.d("ALL", "TEMP", 100)
+    mapdl.allsel()
+    mapdl.solution()
+    mapdl.solve()
+    mapdl.post1()
+    mapdl.set(1, 1)
+
+    mesh, values = _plotted_scalars(mapdl.plnsol("TEMP", return_plotter=True))
+
+    np.testing.assert_allclose(mesh.points, mapdl.mesh.nodes[_node_rows(mapdl, mesh)])
+    np.testing.assert_allclose(values, 100)
+
+
+@pytest.mark.parametrize("method,args,command", RESULT_PLOTS)
+def test_result_plot_mapdl_backend_returns_screenshot(
+    mapdl, structural_result, tmpdir, method, args, command
+):
+    mapdl.etable("SEQV", "S", "EQV")
+    filename = str(tmpdir.join(f"{method}.png"))
+
+    getattr(mapdl, method)(
+        *args, graphics_backend=GraphicsBackend.MAPDL, savefig=filename
+    )
+
+    assert os.path.getsize(filename) > 4 * 1024
 
 
 # =============================================================================
