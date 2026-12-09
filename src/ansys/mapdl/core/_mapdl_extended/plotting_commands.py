@@ -1022,21 +1022,65 @@ class _ExtendedPlottingCommandsMixin(_ExtendedMixinBase):
         Parameters
         ----------
         item : str
-            Label identifying the item, such as ``"U"`` or ``"S"``.
+            Label identifying the item. Valid item labels are listed in the
+            ``PLNSOL`` command reference. Some items also require a component
+            label.
 
         comp : str, optional
-            Component of the item, if required, such as ``"X"`` or ``"EQV"``.
+            Component of the item (if required). Valid component labels are
+            listed in the ``PLNSOL`` command reference.
 
         kund : int or str, optional
             Undisplaced shape key:
 
-            * ``0`` - Do not overlay the undisplaced shape (default).
-            * ``1`` - Overlay the undisplaced shape.
-            * ``2`` - Overlay the undisplaced edges.
+            * ``0`` - Do not overlay undeformed structure display.
 
-        fact, fileid, avg, datakey : str, optional
-            MAPDL-only arguments. If any of them is set, this method warns and
-            returns the MAPDL screenshot.
+            * ``1`` - Overlay displaced contour plot with undeformed display
+              (appearance is system-dependent).
+
+            * ``2`` - Overlay displaced contour plot with undeformed edge
+              display (appearance is system-dependent).
+
+        fact : str, optional
+            Scale factor for 2D display for contact items. Default value is 1.
+            A negative scaling factor inverts the display.
+
+            MAPDL-only argument. If it is set, this method warns and returns
+            the MAPDL screenshot.
+
+        fileid : str, optional
+            The file index number (obtained via ``NLDIAG,NRRE,ON``). Valid only
+            for ``item="NRRE"``.
+
+            MAPDL-only argument. If it is set, this method warns and returns
+            the MAPDL screenshot.
+
+        avg : str, optional
+            Specifies whether random acoustic results are averaged. Valid only
+            for ``item="U"`` and ``item="PRES"``.
+
+            * ``(blank)`` - No averaging (default).
+
+            * ``AVG`` - Display averaged results for random acoustics.
+
+            MAPDL-only argument. If it is set, this method warns and returns
+            the MAPDL screenshot.
+
+        datakey : str, optional
+            Key to specify which data is plotted:
+
+            * ``AUTO`` - Nodal-averaged results are used, if available;
+              otherwise, the element-based data is used, if available.
+              (Default.)
+
+            * ``ESOL`` - Only element-based results are used. If they are not
+              available, the command is ignored.
+
+            * ``NAR`` - Only nodal-averaged results are used. If they are not
+              available, the command is ignored.
+
+            MAPDL-only argument. If it is set, this method warns and returns
+            the MAPDL screenshot.
 
         graphics_backend : GraphicsBackend, optional
             Backend used to plot. Defaults to the current ``graphics_backend``
@@ -1106,9 +1150,14 @@ class _ExtendedPlottingCommandsMixin(_ExtendedMixinBase):
             "scalar_bar_args", {"title": f"item: {item}\nComponent: {comp}"}
         )
         post = self.post_processing
-        return post._plot_point_scalars(
-            post.nodal_values(item, comp), kund=kund, **kwargs
-        )
+        if str(comp).strip().upper() == "SUM":
+            # *VGET has no SUM label for nodal DOF vectors.
+            values = np.linalg.norm(
+                [post.nodal_values(item, axis) for axis in "XYZ"], axis=0
+            )
+        else:
+            values = post.nodal_values(item, comp)
+        return post._plot_point_scalars(values, kund=kund, **kwargs)
 
     def pletab(self, itlab="", avglab="", *, graphics_backend=None, **kwargs):
         """Display element table items.
@@ -1124,11 +1173,18 @@ class _ExtendedPlottingCommandsMixin(_ExtendedMixinBase):
         Parameters
         ----------
         itlab : str
-            User-defined label of the element table item to display.
+            User-defined label, as specified with the ``ETABLE`` command, of
+            item to be displayed.
 
         avglab : str, optional
-            Averaging operation. ``"NOAV"`` (default) draws one value per
-            element. ``"AVG"`` is MAPDL-only, so this method warns and returns
+            Averaging operation:
+
+            * ``NOAV`` - Do not average element items at common nodes
+              (default).
+
+            * ``AVG`` - Average the element items at common nodes.
+
+            ``AVG`` is MAPDL-only. If it is set, this method warns and returns
             the MAPDL screenshot.
 
         graphics_backend : GraphicsBackend, optional
@@ -1203,9 +1259,13 @@ class _ExtendedPlottingCommandsMixin(_ExtendedMixinBase):
         kund : int or str, optional
             Undisplaced shape key:
 
-            * ``0`` - Display only the displaced shape (default).
-            * ``1`` - Overlay the undisplaced shape.
-            * ``2`` - Overlay the undisplaced edges.
+            * ``0`` - Display only displaced structure.
+
+            * ``1`` - Overlay displaced display with similar undisplaced
+              display (appearance is system-dependent).
+
+            * ``2`` - Same as 1 except overlay with undisplaced edge display
+              (appearance is system-dependent).
 
         graphics_backend : GraphicsBackend, optional
             Backend used to plot. Defaults to the current ``graphics_backend``
