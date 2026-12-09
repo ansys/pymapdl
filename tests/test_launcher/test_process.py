@@ -928,6 +928,23 @@ class TestHandleLockFile:
             with pytest.raises(LockFileException):
                 process._handle_lock_file(config)
 
+    def test_lock_file_removed_by_another_process(self, tmp_path):
+        """Lock file vanishes between the isfile check and os.remove → no error.
+
+        Another MAPDL process starting in the same run_location may remove the
+        stale lock file first. That is a benign race, so the launch continues.
+        """
+        lockfile = tmp_path / "file.lock"
+        lockfile.write_text("locked")
+
+        config = create_launch_config(
+            run_location=str(tmp_path),
+            jobname="file",
+            override=True,
+        )
+        with patch("os.remove", side_effect=FileNotFoundError(str(lockfile))):
+            process._handle_lock_file(config)
+
     def test_skipped_when_run_location_is_none(self):
         """No run_location → _handle_lock_file is a no-op."""
         config = create_launch_config(run_location=None, override=False)
