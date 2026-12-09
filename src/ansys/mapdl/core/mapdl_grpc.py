@@ -2255,12 +2255,10 @@ class MapdlGrpc(MapdlBase):
 
             try:
                 self._exit_mapdl_server()
-            except Exception as e:
-                self._log.debug("Error during _exit_mapdl_server: %s", e)
-
-            self._close_process()
-
-            self._remove_lock_file(path, use_cached=True)
+            finally:
+                # Kill the local process even if the server refused 'EXIT'.
+                self._close_process()
+                self._remove_lock_file(path, use_cached=True)
         else:
             self._exit_mapdl_server()
 
@@ -2366,8 +2364,12 @@ class MapdlGrpc(MapdlBase):
             else:
                 self._exit_mapdl(path)
         except Exception as e:
-            if not exiting:
+            if exiting:
+                pass
+            elif self._local:  # '_exit_mapdl' kills the local process regardless
                 self._log.debug("Error during _exit_mapdl: %s", e)
+            else:
+                warn(f"MAPDL may still be running because exiting it failed: {e}")
 
         # 2. Ensure PIPE-drainer threads (stdout/stderr/startup) are joined so
         # that background reader threads do not leak after teardown.
@@ -3115,8 +3117,10 @@ class MapdlGrpc(MapdlBase):
         def _call() -> None:
             try:
                 stub.Ctrl(request, timeout=timeout)
-            except (_InactiveRpcError, _MultiThreadedRendezvous):
-                pass
+            except (_InactiveRpcError, _MultiThreadedRendezvous) as error:
+                # A refused EXIT leaves the server running; only a dropped connection means it exited.
+                if error.code() == grpc.StatusCode.UNIMPLEMENTED:
+                    raise
             except BaseException as exc:  # re-raised in the calling thread
                 errors.append(exc)
 
