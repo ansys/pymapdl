@@ -134,23 +134,6 @@ def test_remote_release_warns_when_exit_fails():
     assert client._exited is True
 
 
-def test_is_alive_warns_once_when_ctrl_is_refused():
-    client = _make_mock_mapdl()
-    client.channel_state = "READY"
-    client._exited = False
-    client.busy = False
-    client._exiting = False
-    client._ctrl_unimplemented_warned = False
-    client._stub = MagicMock()
-    client._ctrl_raw.side_effect = _inactive_rpc_error(grpc.StatusCode.UNIMPLEMENTED)
-
-    with pytest.warns(UserWarning, match="refused 'Ctrl'") as record:
-        assert MapdlGrpc.is_alive.fget(client)
-        assert MapdlGrpc.is_alive.fget(client)
-
-    assert len(record) == 1
-
-
 def test_get_float(mapdl):
     response = pb_types.GetResponse(type=1, dval=123.456)
 

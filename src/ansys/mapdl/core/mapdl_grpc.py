@@ -512,7 +512,6 @@ class MapdlGrpc(MapdlBase):
         self._launched: bool = start_parm.get("launched", False)  # type: ignore[assignment]
         self._health_response_queue: Optional["Queue"] = None
         self._exiting: bool = False
-        self._ctrl_unimplemented_warned: bool = False
         self._exited: Optional[bool] = None
         self._process_close_lock: threading.Lock = threading.Lock()
         self._db: Optional[MapdlDb] = None
@@ -4219,13 +4218,6 @@ class MapdlGrpc(MapdlBase):
                         f"MAPDL instance is not alive because '/COM' also failed with:\n{cmd_error}"
                     )
                     return False
-                if not self._ctrl_unimplemented_warned:
-                    self._ctrl_unimplemented_warned = True
-                    warn(
-                        "The MAPDL server refused 'Ctrl' with UNIMPLEMENTED while still "
-                        "running commands. Control requests such as 'EXIT' may fail. "
-                        "See https://github.com/ansys/pymapdl/issues/4879"
-                    )
                 self._log.debug(
                     "MAPDL instance is alive because '/COM' succeeded after 'Ctrl' returned UNIMPLEMENTED."
                 )
