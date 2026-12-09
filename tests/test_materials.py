@@ -551,8 +551,15 @@ def test_missing_cdwrite_file_raises_instead_of_empty_snapshot():
 
 @pytest.fixture
 def steel_with_node(mapdl, steel):
+    # /POST1 loads the model from <jobname>.rst when the database has no elements;
+    # an unused jobname keeps an earlier test's result file out of the snapshot.
+    previous_jobname = mapdl.jobname
+    mapdl.jobname = "mat_no_rst"
     mapdl.prep7()
     mapdl.n(1)
+    yield
+    mapdl.jobname = previous_jobname
+    mapdl.prep7()
 
 
 @requires("grpc")
