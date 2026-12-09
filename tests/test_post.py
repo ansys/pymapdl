@@ -284,8 +284,9 @@ class Test_static_solve(TestClass):
     @staticmethod
     @requires("ansys-tools-visualization_interface")
     def test_disp_plot_subselection(mapdl, resume):
-        mapdl.nsel("S", "NODE", vmin=500, vmax=503, mute=True)
-        mapdl.esel("S", "ELEM", vmin=500, vmax=510, mute=True)
+        enums = mapdl.esel("S", "ELEM", vmin=500, vmax=510, mute=True)
+        mapdl.nsle("S", mute=True)
+        mapdl.nsel("R", "NODE", vmin=1, vmax=300, mute=True)
 
         pl = mapdl.post_processing.plot_nodal_displacement(
             "X",
@@ -294,7 +295,23 @@ class Test_static_solve(TestClass):
             return_plotter=True,
         )
 
+        elem_ids = np.unique(pl.meshes[0].cell_data["ansys_elem_num"])
+        assert elem_ids.size
+        assert np.isin(elem_ids, enums).all()
         assert pl.show() is None
+
+    @staticmethod
+    @requires("ansys-tools-visualization_interface")
+    def test_disp_plot_subselection_no_overlap(mapdl, resume):
+        mapdl.nsel("S", "NODE", vmin=500, vmax=503, mute=True)
+        mapdl.esel("S", "ELEM", vmin=500, vmax=510, mute=True)
+
+        with pytest.raises(MapdlRuntimeError, match="No selected element"):
+            mapdl.post_processing.plot_nodal_displacement("X")
+
+        # assert no state change
+        assert mapdl.get_value("NODE", 0, "COUNT") == 4
+        assert mapdl.get_value("ELEM", 0, "COUNT") == 11
 
     @staticmethod
     @requires("ansys-tools-visualization_interface")
@@ -332,6 +349,23 @@ class Test_static_solve(TestClass):
         # assert no state change
         assert mapdl.mesh.n_node == len(nnums)
         assert np.allclose(mapdl.mesh.nnum, nnums)
+
+    @staticmethod
+    @requires("ansys-tools-visualization_interface")
+    def test_nodal_plotting_element_subselection(mapdl, resume):
+        # Element subset with all nodes still selected must not plot the whole model
+        mapdl.allsel()
+        n_nodes = mapdl.get_value("NODE", 0, "COUNT")
+        enums = mapdl.esel("S", "ELEM", vmin=500, vmax=510)
+
+        pl = mapdl.post_processing.plot_nodal_displacement("X", return_plotter=True)
+
+        elem_ids = np.unique(pl.meshes[0].cell_data["ansys_elem_num"])
+        assert np.allclose(elem_ids, enums)
+
+        # assert no state change
+        assert np.allclose(mapdl.get_array("ELEM", item1="ELIST"), enums)
+        assert mapdl.get_value("NODE", 0, "COUNT") == n_nodes
 
     @staticmethod
     def test_nodal_eqv_stress(mapdl, resume):
