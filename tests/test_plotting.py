@@ -1516,7 +1516,10 @@ def _plotted_scalars(pl):
 
 
 @pytest.mark.parametrize("dmult", ["10", "AUTO", "OFF"])
-def test_pldisp_python_plot_follows_dscale(mapdl, structural_result, dmult):
+def test_pldisp_python_plot_follows_dscale(
+    mapdl, structural_result, verify_image_cache, dmult
+):
+    verify_image_cache.skip = True  # test_result_plot_image covers the image
     mapdl.slashdscale(1, dmult)
     (displaced,) = _plotted_meshes(mapdl.pldisp(return_plotter=True))
 
@@ -1537,8 +1540,9 @@ def test_pldisp_python_plot_follows_dscale(mapdl, structural_result, dmult):
 
 @pytest.mark.parametrize("kund,n_meshes", [(0, 1), ("", 1), (1, 2), ("2", 2)])
 def test_pldisp_kund_overlays_undisplaced_shape(
-    mapdl, structural_result, kund, n_meshes
+    mapdl, structural_result, verify_image_cache, kund, n_meshes
 ):
+    verify_image_cache.skip = True  # test_result_plot_image covers the image
     mapdl.slashdscale(1, 1e6)
     meshes = _plotted_meshes(mapdl.pldisp(kund, return_plotter=True))
 
@@ -1555,7 +1559,10 @@ def test_pldisp_kund_overlays_undisplaced_shape(
         assert overlay.n_lines == overlay.n_cells > 0
 
 
-def test_plnsol_python_plot_contours_displaced_shape(mapdl, structural_result):
+def test_plnsol_python_plot_contours_displaced_shape(
+    mapdl, structural_result, verify_image_cache
+):
+    verify_image_cache.skip = True  # test_result_plot_image covers the image
     mapdl.slashdscale(1, 10)
     displaced, values = _plotted_scalars(mapdl.plnsol("U", "X", return_plotter=True))
 
@@ -1567,7 +1574,20 @@ def test_plnsol_python_plot_contours_displaced_shape(mapdl, structural_result):
     )
 
 
-def test_pletab_python_plot_keeps_selection(mapdl, structural_result):
+def test_plnsol_python_plot_vector_sum(mapdl, structural_result, verify_image_cache):
+    verify_image_cache.skip = True  # test_result_plot_image covers the image
+    mesh, values = _plotted_scalars(mapdl.plnsol("U", "SUM", return_plotter=True))
+
+    rows = _node_rows(mapdl, mesh)
+    norm = mapdl.post_processing.nodal_displacement("NORM")
+    np.testing.assert_allclose(values, norm[rows])
+    assert values.max() > 0
+
+
+def test_pletab_python_plot_keeps_selection(
+    mapdl, structural_result, verify_image_cache
+):
+    verify_image_cache.skip = True  # test_result_plot_image covers the image
     mapdl.etable("SEQV", "S", "EQV")
     mapdl.esel("S", "ELEM", "", 1, 3)
     selected = mapdl.mesh.enum.copy()
@@ -1583,7 +1603,8 @@ def test_pletab_python_plot_keeps_selection(mapdl, structural_result):
     np.testing.assert_array_equal(mapdl.mesh.nnum, nodes)
 
 
-def test_result_plot_without_displacement_dof(mapdl, cleared):
+def test_result_plot_without_displacement_dof(mapdl, cleared, verify_image_cache):
+    verify_image_cache.skip = True  # test_result_plot_image covers the image
     mapdl.et(1, "SOLID70")
     mapdl.block(0, 1, 0, 1, 0, 1)
     mapdl.esize(0.5)
@@ -1601,6 +1622,22 @@ def test_result_plot_without_displacement_dof(mapdl, cleared):
 
     np.testing.assert_allclose(mesh.points, mapdl.mesh.nodes[_node_rows(mapdl, mesh)])
     np.testing.assert_allclose(values, 100)
+
+
+@pytest.mark.parametrize(
+    "method,args",
+    [
+        pytest.param("pldisp", (0,), id="pldisp-displaced"),
+        pytest.param("pldisp", (1,), id="pldisp-undisplaced_overlay"),
+        pytest.param("pldisp", (2,), id="pldisp-undisplaced_edges"),
+        pytest.param("plnsol", ("U", "SUM"), id="plnsol-usum"),
+        pytest.param("plnsol", ("S", "EQV", 2), id="plnsol-seqv_undisplaced_edges"),
+        pytest.param("pletab", ("SEQV",), id="pletab-seqv"),
+    ],
+)
+def test_result_plot_image(mapdl, structural_result, verify_image_cache, method, args):
+    mapdl.etable("SEQV", "S", "EQV")
+    getattr(mapdl, method)(*args)
 
 
 @pytest.mark.parametrize("method,args,command", RESULT_PLOTS)
