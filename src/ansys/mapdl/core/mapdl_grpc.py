@@ -1367,7 +1367,7 @@ class MapdlGrpc(
                     "supplied when using 'CDREAD' with the 'ALL' option."
                 )
             tmp_dat = (
-                f"/OUT,{tmp_out}\n"
+                f"/OUT,{tmp_out},,,,FILE\n"
                 "/AUX15\n"
                 f"IGESIN,'{fnamei}'\n"
                 "FINISH\n"
@@ -1380,14 +1380,12 @@ class MapdlGrpc(
 
         elif is_cdread:
             # Using CDREAD
-            tmp_dat = (
-                f"/OUT,{tmp_out}\n{orig_cmd},'{cd_read_option}','{filename}'\n/OUT,"
-            )
+            tmp_dat = f"/OUT,{tmp_out},,,,FILE\n{orig_cmd},'{cd_read_option}','{filename}'\n/OUT,"
             delete_uploaded_files = False
 
         else:
             # Using default INPUT
-            tmp_dat = f"/OUT,{tmp_out}\n{orig_cmd},'{filename}'\n/OUT,"
+            tmp_dat = f"/OUT,{tmp_out},,,,FILE\n{orig_cmd},'{filename}'\n/OUT,"
             delete_uploaded_files = True
 
         if write_to_log and self._apdl_log is not None:
@@ -2523,25 +2521,23 @@ class MapdlGrpc(
         str
             Contents of the error file or None if not found.
         """
-        files = self.list_files()
-        jobname = self.jobname
-        error_file = None
-        for test_file in [f"{jobname}.err", f"{jobname}0.err"]:
-            if test_file in files:
-                error_file = test_file
-                break
-
-        if not error_file:
-            return None
-
         if self._local:
-            return open(self.directory / error_file).read()
+            error_file, _ = self._error_files(
+                directory=self.directory, jobname=self.jobname
+            )
+            if error_file is None:
+                return None
+            with open(error_file, encoding="latin-1") as fid:
+                return fid.read()
         elif self._exited:
             raise MapdlExitedError(
                 "Cannot list error file when MAPDL Service has exited"
             )
 
-        return self._download_as_raw(error_file).decode("latin-1")
+        error_file, _ = self._error_files(jobname=self.jobname)
+        if error_file is None:
+            return None
+        return self._download_as_raw(error_file.name).decode("latin-1")
 
     @wraps(MapdlBase.cmatrix)
     def cmatrix(  # numpydoc ignore=RT01

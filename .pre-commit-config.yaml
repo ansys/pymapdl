@@ -1,6 +1,7 @@
 fail_fast: True
 
 repos:
+
 - repo: https://github.com/shellcheck-py/shellcheck-py
   rev: a6564f5d57444e123433a5c9af733e3975c77229  # frozen: v0.11.0.1-1
   hooks:
@@ -15,14 +16,14 @@ repos:
       exclude: ^(doc/|examples/)
 
 - repo: https://github.com/ansys/pre-commit-hooks
-  rev: 55c5b6a5439abd847613579c6924da750e8b78b2  # frozen: v0.8.0
+  rev: 5040e1fffc2867225e12b55a15e11d207663f1a6  # frozen: v0.8.4
   hooks:
   - id: add-license-headers
     args:
     - --start_year=2016
 
 - repo: https://github.com/pycqa/isort
-  rev: 5d9c96196def28a1819b6a755a669ec0a3add6aa  # frozen: 10.0.0b2
+  rev: eb62da318ea543b82340f3d0a52bc0509c7e626e  # frozen: 10.0.0b3
   hooks:
   - id: isort
 
@@ -40,7 +41,7 @@ repos:
           )
 
 - repo: https://github.com/adamchainz/blacken-docs
-  rev: dda8db18cfc68df532abf33b185ecd12d5b7b326  # frozen: 1.20.0
+  rev: 747ea8f09d32450954f378aa0ab083216822c379  # frozen: 1.21.0
   hooks:
   - id: blacken-docs
     additional_dependencies: [black==26.10.1]
@@ -84,9 +85,14 @@ repos:
     args: ['--fix=lf']
     description: Forces to replace line ending by the UNIX 'lf' character.
 
+- repo: https://github.com/gitleaks/gitleaks
+  rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e  # frozen: v8.30.1
+  hooks:
+  - id: gitleaks
+
 # this validates our github workflow files
 - repo: https://github.com/python-jsonschema/check-jsonschema
-  rev: 39478bf2c099a58683d3f1aedf675105318b078d  # frozen: 0.39.0
+  rev: d1da4c0f8c655437c971dd11256394e34b4dbedd  # frozen: 0.40.0
   hooks:
     - id: check-github-workflows
 
@@ -98,7 +104,7 @@ repos:
       args: [--option, "reorder_arrays=true", --option, "reorder_keys=true"]
 
 - repo: https://github.com/zizmorcore/zizmor-pre-commit
-  rev: c92afdf2c6ca336aaa8f39e2bd8d48f62dbd8e1f  # frozen: v1.31.1
+  rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8  # frozen: v1.33.1
   hooks:
     - id: zizmor
       args: ["--pedantic"]

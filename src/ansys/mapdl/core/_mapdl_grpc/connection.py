@@ -23,7 +23,8 @@
 """Channel creation, transport configuration and connection attempts."""
 
 import os
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath
+import re
 import threading
 import time
 from typing import Optional
@@ -594,11 +595,85 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
             else:
                 jobname = self._jobname
 
-            lockfile = directory / (jobname + ".err")
-            lockfile0 = directory / (jobname + "0.err")
+            main_file, _ = self._error_files(directory=directory, jobname=jobname)
+            if main_file is None:
+                self._local = False
 
-            if os.path.isfile(lockfile):
-                return
-            if os.path.isfile(lockfile0):
-                return
-            self._local = False
+    def _error_files(
+        self,
+        directory: str | PurePath | None = None,
+        jobname: str | None = None,
+    ) -> tuple[Path | PurePosixPath | None, list[Path | PurePosixPath]]:
+        """Return the MAPDL error files of the current job.
+
+        MAPDL writes its errors to ``JOBNAME.err`` (shared-memory mode) or to
+        ``JOBNAME0.err`` (distributed mode). In distributed mode, each worker
+        process also writes its own ``JOBNAMEx.err`` file, where ``x`` > 0 is
+        the process number.
+
+        For a local instance, the working directory is read directly, so this
+        works after the MAPDL process has died. If ``directory`` or
+        ``jobname`` are not given, the cached values are used and MAPDL is not
+        queried. For a remote instance, the files are listed through gRPC, so
+        MAPDL must be alive.
+
+        Parameters
+        ----------
+        directory : str or pathlib.PurePath, optional
+            Working directory of MAPDL. Defaults to the cached path. Only used
+            for local instances.
+        jobname : str, optional
+            MAPDL job name. Defaults to the cached job name, or ``"file"``.
+
+        Returns
+        -------
+        tuple
+            The main error file (``None`` if there is none) and the worker
+            error files, sorted by process number. For a local instance, they
+            are absolute paths. For a remote instance, they are file names in
+            the MAPDL working directory.
+
+        Notes
+        -----
+        If both ``JOBNAME.err`` and ``JOBNAME0.err`` exist (for example, when
+        a directory is reused after changing the mode), the main file is the
+        most recently modified one for a local instance, and ``JOBNAME.err``
+        for a remote instance, whose modification times are not available.
+        """
+        if jobname is None:
+            jobname = self._jobname or "file"
+        pattern = re.compile(rf"{re.escape(jobname)}(\d*)\.err")
+
+        # Each file with the value used to choose the main file: the
+        # modification time for a local instance; for a remote one, whether it
+        # is 'JOBNAME.err'.
+        files: dict[Path | PurePosixPath, float] = {}
+        if self._local:
+            if directory is None:
+                directory = self._path or (self._start_parm or {}).get("run_location")
+            if not directory:
+                return None, []
+            try:
+                for path in Path(str(directory)).iterdir():
+                    if pattern.fullmatch(path.name) and path.is_file():
+                        files[path] = path.stat().st_mtime
+            except OSError:
+                return None, []
+        else:
+            for name in self.list_files():
+                if pattern.fullmatch(name):
+                    files[PurePosixPath(name)] = float(name == f"{jobname}.err")
+
+        main_files = []
+        worker_files = []
+        for error_file in files:
+            match = pattern.fullmatch(error_file.name)
+            rank = int(match.group(1) or 0) if match else 0
+            if rank == 0:
+                main_files.append(error_file)
+            else:
+                worker_files.append((rank, error_file))
+
+        main_file = max(main_files, key=files.__getitem__, default=None)
+        worker_files.sort(key=lambda item: item[0])
+        return main_file, [path for _, path in worker_files]
