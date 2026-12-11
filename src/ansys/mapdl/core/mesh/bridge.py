@@ -29,12 +29,13 @@ from pathlib import Path
 import re
 from typing import Any
 
+from ansys.mapdl.reader import _archive
 import numpy as np
 from numpy.typing import NDArray
 import pyvista as pv
 from pyvista import CellType
 
-from ansys.mapdl.core.mesh._formats import _MESHIO_CELL_TYPES
+from ansys.mapdl.core.mesh._formats import _INTERNAL_ARRAY, _MESHIO_CELL_TYPES, _is_mask
 
 # VTK point index written to each Mechanical APDL ``EBLOCK`` node slot, per layout.
 _LAYOUTS: dict[str, dict[CellType, tuple[int, ...]]] = {
@@ -135,6 +136,32 @@ _DEFAULT_ELEMENTS: dict[CellType, int] = {
 # Mechanical APDL stores node and element IDs as signed 32-bit integers.
 _MAX_ID = 2**31 - 1
 
+_LAYOUT_DIMENSIONS = {
+    "point": 0,
+    "line": 1,
+    "line3": 1,
+    "shell": 2,
+    "shell8": 2,
+    "brick": 3,
+    "brick20": 3,
+    "tet10": 3,
+}
+_CELL_DIMENSIONS = {
+    celltype: _LAYOUT_DIMENSIONS[layout]
+    for layout, cells in _LAYOUTS.items()
+    for celltype in cells
+}
+_COMPONENT_KINDS = {
+    "NODE": "NODE",
+    "NODES": "NODE",
+    "ELEM": "ELEM",
+    "ELEMS": "ELEM",
+    "ELEMENT": "ELEM",
+    "ELEMENTS": "ELEM",
+}
+# Names starting with ``_`` are hidden from ``CMLIST`` and ``mapdl.components``.
+_COMPONENT_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,31}")
+
 
 @dataclass(slots=True)
 class _Cells:
@@ -158,6 +185,27 @@ class _Cells:
             {key: np.asarray(grid.cell_data[key]) for key in grid.cell_data.keys()},
         )
 
+    def select(self, keep: NDArray[np.bool_]) -> "_Cells":
+        """Return the cells where ``keep`` is ``True``."""
+        return _Cells(
+            self.celltypes[keep],
+            self.offsets[keep],
+            self.sizes[keep],
+            self.points,
+            {key: arr[keep] for key, arr in self.cell_data.items()},
+        )
+
+    def point_mask(self, cells: NDArray[np.bool_], n_points: int) -> NDArray[np.bool_]:
+        """Return which of the ``n_points`` points the ``cells`` use."""
+        idx = np.flatnonzero(cells)
+        starts = np.repeat(self.offsets[idx], self.sizes[idx])
+        ranks = np.arange(starts.size) - np.repeat(
+            np.cumsum(self.sizes[idx]) - self.sizes[idx], self.sizes[idx]
+        )
+        mask = np.zeros(n_points, bool)
+        mask[self.points[starts + ranks]] = True
+        return mask
+
 
 @dataclass(slots=True)
 class _MeshData:
@@ -177,6 +225,7 @@ class _MeshData:
     nnodes: NDArray[np.int64]
     et_defs: dict[int, int]
     keyopts: dict[int, dict[int, int]]
+    components: dict[str, tuple[str, NDArray[np.int64]]]
 
 
 def _is_int(value: Any) -> bool:
@@ -271,18 +320,33 @@ def _stored_etypes(cells: _Cells) -> tuple[NDArray[np.int64], NDArray[np.int64]]
 
 
 def _cell_attribute(
-    cells: _Cells, key: str, minimum: int, default: int
+    cells: _Cells, value: Any, key: str, name: str, minimum: int, default: int
 ) -> NDArray[np.int64]:
-    """Return the ``key`` cell array when valid, otherwise ``default`` for every cell."""
-    stored = cells.cell_data.get(key)
+    """Return ``value`` per cell, else the valid ``key`` cell array, else ``default``."""
+    n_cells = cells.celltypes.size
+    if value is None:
+        stored = cells.cell_data.get(key)
+        if (
+            stored is not None
+            and stored.shape == (n_cells,)
+            and np.array_equal(stored, np.round(stored))
+            and (stored >= minimum).all()
+        ):
+            return stored.astype(np.int64)
+        return np.full(n_cells, default, np.int64)
+    arr = np.asarray(value)
     if (
-        stored is not None
-        and stored.shape == cells.celltypes.shape
-        and np.array_equal(stored, np.round(stored))
-        and (stored >= minimum).all()
+        not np.issubdtype(arr.dtype, np.integer)
+        or arr.ndim > 1
+        or (arr.ndim == 1 and arr.size != n_cells)
     ):
-        return stored.astype(np.int64)
-    return np.full(cells.celltypes.size, default, np.int64)
+        raise ValueError(
+            f"`{name}` must be an integer or a sequence of {n_cells} integers "
+            "(one per element)."
+        )
+    if (arr < minimum).any():
+        raise ValueError(f"`{name}` values must be greater than or equal to {minimum}.")
+    return np.broadcast_to(arr, (n_cells,)).astype(np.int64)
 
 
 def _resolve_element_types(
@@ -291,6 +355,7 @@ def _resolve_element_types(
     etype: Any,
     existing_etypes: Mapping[int, int],
     et_offset: int,
+    keyopt: Mapping[int, int] | None = None,
 ) -> tuple[
     NDArray[np.int64], NDArray[np.int64], dict[int, int], dict[int, dict[int, int]]
 ]:
@@ -343,7 +408,152 @@ def _resolve_element_types(
             etype_ids[mask] = et_id
             numbers[mask] = number
         et_defs = {et_id: number for number, et_id in new_ids.items()}
+
+    for knum, val in (keyopt or {}).items():
+        if not (_is_int(knum) and 1 <= knum <= 18 and _is_int(val)):
+            raise ValueError(
+                "`keyopt` must map KEYOPT numbers (1 to 18) to integer values."
+            )
+        for et_id in np.unique(etype_ids).tolist():
+            keyopts.setdefault(et_id, {})[int(knum)] = int(val)
     return etype_ids, numbers, et_defs, keyopts
+
+
+def _drop_boundary_cells(
+    cells: _Cells,
+    point_data: dict[str, NDArray[Any]],
+    n_points: int,
+    etype: Any,
+    keep_boundary_elements: bool,
+    include_components: bool,
+) -> tuple[_Cells, NDArray[np.bool_]]:
+    """Drop lower-dimensional cells, turning their cell masks into point masks."""
+    unique, inverse = np.unique(cells.celltypes, return_inverse=True)
+    # Unsupported cell types count as 3D so that their validation error still surfaces.
+    dims = np.array([_CELL_DIMENSIONS.get(c, 3) for c in unique.tolist()])[inverse]
+    keep = dims == dims.max(initial=0)
+    if keep_boundary_elements or (etype is None and _stored_etypes(cells) is not None):
+        keep[:] = True
+    elif isinstance(etype, Mapping):
+        keep |= np.isin(cells.celltypes, [_cell_type(key) for key in etype])
+    if keep.all():
+        return cells, keep
+    kept = cells.select(keep)
+    for key, arr in cells.cell_data.items():
+        if (
+            not include_components
+            or _INTERNAL_ARRAY.fullmatch(key)
+            or not _is_mask(arr)
+        ):
+            continue
+        dropped = arr.astype(bool) & ~keep
+        if not dropped.any():
+            continue
+        if (arr.astype(bool) & keep).any():
+            raise ValueError(
+                f"Mesh Component {key!r} contains both elements and lower-dimensional "
+                "boundary cells, which become a NODE component; Mechanical APDL shares "
+                "one component namespace. Pass `keep_boundary_elements=True` or split "
+                "the group."
+            )
+        points = cells.point_mask(dropped, n_points)
+        if key in point_data:
+            points |= point_data[key].astype(bool)
+        point_data[key] = points
+        del kept.cell_data[key]
+    return kept, keep
+
+
+def _component_name(name: Any, sanitize: bool) -> str:
+    """Return the uppercase Mechanical APDL name of a Mesh Component."""
+    clean = str(name).strip().upper()
+    if sanitize:
+        clean = re.sub(r"[^A-Z0-9_]+", "_", clean)
+        if not clean[:1].isalpha():
+            clean = f"C_{clean}"
+        clean = clean[:32]
+    if not _COMPONENT_NAME.fullmatch(clean):
+        raise ValueError(
+            f"Invalid Mesh Component name {name!r}: names must start with a letter, "
+            "contain only letters, digits, or underscores, and have at most 32 "
+            "characters. Pass `sanitize_names=True` to clean names automatically."
+        )
+    return clean
+
+
+def _component_ids(
+    kind: str, values: Any, ids: NDArray[np.int64], name: Any
+) -> NDArray[np.int64]:
+    """Return the sorted IDs of a Mesh Component given as IDs or a boolean mask."""
+    arr = np.asarray(values)
+    if arr.dtype == np.bool_:
+        if arr.shape != ids.shape:
+            raise ValueError(
+                f"Boolean mask for Mesh Component {name!r} must have {ids.size} entries."
+            )
+        selected = ids[arr]
+        return selected[selected > 0]
+    if arr.ndim != 1 or (arr.size and not np.issubdtype(arr.dtype, np.integer)):
+        raise ValueError(
+            f"Mesh Component {name!r} must be a 1D sequence of {kind} IDs or a "
+            "boolean mask."
+        )
+    missing = arr[~np.isin(arr, ids[ids > 0])]
+    if missing.size:
+        raise ValueError(
+            f"Mesh Component {name!r} references {kind} IDs not in the mesh: "
+            f"{missing[:10].tolist()}."
+        )
+    return np.unique(arr.astype(np.int64))
+
+
+def _collect_components(
+    point_data: Mapping[str, NDArray[Any]],
+    cell_data: Mapping[str, NDArray[Any]],
+    point_ids: NDArray[np.int64],
+    elem_ids: NDArray[np.int64],
+    components: Mapping[str, Any] | None,
+    include_components: bool,
+    sanitize_names: bool,
+) -> dict[str, tuple[str, NDArray[np.int64]]]:
+    """Return the non-empty embedded and explicit Mesh Components by name."""
+    sources: list[tuple[str, Any, str, Any]] = []
+    if include_components:
+        for data, kind in ((point_data, "NODE"), (cell_data, "ELEM")):
+            for key, arr in data.items():
+                if not _INTERNAL_ARRAY.fullmatch(key) and _is_mask(arr):
+                    sources.append(("embedded", key, kind, arr.astype(np.bool_)))
+    for key, value in (components or {}).items():
+        kind, ids = "NODE", value
+        if isinstance(value, tuple) and len(value) == 2 and isinstance(value[0], str):
+            kind = _COMPONENT_KINDS.get(value[0].strip().upper(), "")
+            ids = value[1]
+            if not kind:
+                raise ValueError(
+                    f"Mesh Component {key!r} type must be 'NODE' or 'ELEM', "
+                    f"not {value[0]!r}."
+                )
+        sources.append(("explicit", key, kind, ids))
+
+    result: dict[str, tuple[str, NDArray[np.int64]]] = {}
+    origin: dict[str, tuple[str, Any]] = {}
+    for source, key, kind, values in sources:
+        name = _component_name(key, sanitize_names)
+        if name in result:
+            if result[name][0] != kind:
+                raise ValueError(
+                    f"Mesh Component name {name!r} is used for both NODE and ELEM "
+                    "components; Mechanical APDL shares one component namespace."
+                )
+            if origin[name][0] == source:
+                raise ValueError(
+                    f"Mesh Component names {origin[name][1]!r} and {key!r} both map "
+                    f"to {name!r}."
+                )
+        ids = point_ids if kind == "NODE" else elem_ids
+        result[name] = (kind, _component_ids(kind, values, ids, key))
+        origin[name] = (source, key)
+    return {name: comp for name, comp in result.items() if comp[1].size}
 
 
 def _connectivity(
@@ -377,29 +587,58 @@ def _connectivity(
     return connectivity, nnodes
 
 
+def _kept(value: Any, keep: NDArray[np.bool_]) -> Any:
+    """Slice a per-cell argument given for every input cell down to the kept cells."""
+    if value is None or np.ndim(value) != 1 or len(value) != keep.size:
+        return value
+    return np.asarray(value)[keep]
+
+
 def _mesh_data_from_grid(
     grid: pv.UnstructuredGrid,
     *,
     etype: Any = None,
     existing_etypes: Mapping[int, int] | None = None,
     et_offset: int = 0,
+    mat: Any = None,
+    real: Any = None,
+    secnum: Any = None,
+    esys: Any = None,
+    keyopt: Mapping[int, int] | None = None,
+    components: Mapping[str, Any] | None = None,
+    include_components: bool = True,
+    keep_boundary_elements: bool = False,
+    sanitize_names: bool = False,
     node_ids: Any = None,
     elem_ids: Any = None,
 ) -> _MeshData:
     """Normalize a PyVista unstructured grid into a Mesh Archive representation."""
-    cells = _Cells.from_grid(grid)
+    point_data = {
+        key: np.asarray(grid.point_data[key]) for key in grid.point_data.keys()
+    }
+    cells, keep = _drop_boundary_cells(
+        _Cells.from_grid(grid),
+        point_data,
+        grid.n_points,
+        etype,
+        keep_boundary_elements,
+        include_components,
+    )
+    mat, real, secnum, esys, elem_ids = (
+        _kept(value, keep) for value in (mat, real, secnum, esys, elem_ids)
+    )
     if node_ids is not None:
         point_ids = _id_argument(node_ids, grid.n_points, "node_ids")
     else:
-        point_ids = _stored_ids(
-            grid.point_data.get("ansys_node_num"), allow_omitted=True
-        )
+        point_ids = _stored_ids(point_data.get("ansys_node_num"), allow_omitted=True)
         if point_ids is None:
             point_ids = np.arange(1, grid.n_points + 1, dtype=np.int64)
     if elem_ids is not None:
         cell_ids = _id_argument(elem_ids, cells.celltypes.size, "elem_ids")
     else:
-        cell_ids = _stored_ids(cells.cell_data.get("ansys_elem_num"), False)
+        cell_ids = _stored_ids(
+            cells.cell_data.get("ansys_elem_num"), allow_omitted=False
+        )
         if cell_ids is None:
             cell_ids = np.arange(1, cells.celltypes.size + 1, dtype=np.int64)
 
@@ -409,36 +648,50 @@ def _mesh_data_from_grid(
         etype,
         existing_etypes or {},
         et_offset,
+        keyopt,
     )
     connectivity, nnodes = _connectivity(cells, numbers, point_ids)
 
     real_points = point_ids > 0
-    angles = grid.point_data.get("angles")
+    angles = point_data.get("angles")
     node_angles = None
-    if angles is not None and np.shape(angles) == (grid.n_points, 3) and np.any(angles):
-        node_angles = np.asarray(angles, np.float64)[real_points]
+    if angles is not None and angles.shape == (grid.n_points, 3) and angles.any():
+        node_angles = angles.astype(np.float64)[real_points]
     return _MeshData(
         node_ids=point_ids[real_points],
         nodes=np.asarray(grid.points, np.float64)[real_points],
         node_angles=node_angles,
         elem_ids=cell_ids,
         etype_ids=etype_ids,
-        mat_ids=_cell_attribute(cells, "ansys_material_type", 1, 1),
-        real_ids=_cell_attribute(cells, "ansys_real_constant", 1, 1),
-        sec_ids=_cell_attribute(cells, "ansys_secnum", 1, 1),
-        esys_ids=_cell_attribute(cells, "ansys_esys", 0, 0),
+        mat_ids=_cell_attribute(cells, mat, "ansys_material_type", "mat", 1, 1),
+        real_ids=_cell_attribute(cells, real, "ansys_real_constant", "real", 1, 1),
+        sec_ids=_cell_attribute(cells, secnum, "ansys_secnum", "secnum", 1, 1),
+        esys_ids=_cell_attribute(cells, esys, "ansys_esys", "esys", 0, 0),
         connectivity=connectivity,
         nnodes=nnodes,
         et_defs=et_defs,
         keyopts=keyopts,
+        components=_collect_components(
+            point_data,
+            cells.cell_data,
+            point_ids,
+            cell_ids,
+            components,
+            include_components,
+            sanitize_names,
+        ),
     )
 
 
 def _offset_ids(data: _MeshData, node_offset: int, elem_offset: int) -> None:
-    """Shift node and element IDs and the connectivity in place."""
+    """Shift node and element IDs, connectivity, and Mesh Components in place."""
     data.node_ids += node_offset
     data.connectivity[data.connectivity > 0] += node_offset
     data.elem_ids += elem_offset
+    data.components = {
+        name: (kind, ids + (node_offset if kind == "NODE" else elem_offset))
+        for name, (kind, ids) in data.components.items()
+    }
 
 
 def _fixed_width_ints(values: NDArray[Any], width: int) -> NDArray[np.uint8]:
@@ -493,6 +746,19 @@ def _fixed_width_floats(values: NDArray[np.float64]) -> NDArray[np.uint8]:
         np.add(e % 10, ord("0"), out=out[k], casting="unsafe")
         e //= 10
     return out.reshape(21, c, n).transpose(2, 1, 0).reshape(n, c * 21)
+
+
+def _compress_ids(ids: NDArray[np.int64]) -> NDArray[np.int32]:
+    """Encode IDs as ``CMBLOCK`` items, writing contiguous runs as ``a, -b``."""
+    ids = np.unique(ids).astype(np.int32)
+    encode = getattr(_archive, "cmblock_items_from_array", None)
+    if encode is not None:
+        return np.asarray(encode(ids), np.int32)
+    breaks = np.flatnonzero(np.diff(ids) != 1) + 1
+    starts = ids[np.r_[0, breaks]]
+    ends = ids[np.r_[breaks - 1, ids.size - 1]]
+    keep = np.column_stack([np.ones_like(starts, bool), ends != starts]).ravel()
+    return np.column_stack([starts, -ends]).ravel()[keep]
 
 
 def _sorted_order(ids: NDArray[np.int64]) -> NDArray[np.int64] | slice:
@@ -583,3 +849,22 @@ def _write_mesh_archive(data: _MeshData, path: str | Path) -> None:
                     (19 * width,) if n > 8 else (),
                 )
             fid.write(b"%*d\n" % (width, -1))
+
+        for name, (kind, ids) in data.components.items():
+            items = _compress_ids(ids)
+            fid.write(
+                b"CMBLOCK,%s,%s,%d\n(8i%d)\n"
+                % (name.encode(), kind.encode(), items.size, width)
+            )
+            full = items.size - items.size % 8
+            _write_lines(
+                fid,
+                full // 8,
+                lambda part: _fixed_width_ints(
+                    items[:full].reshape(-1, 8)[part], width
+                ),
+            )
+            if items.size > full:
+                fid.write(
+                    _fixed_width_ints(items[None, full:], width).tobytes() + b"\n"
+                )
