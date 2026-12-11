@@ -58,6 +58,7 @@
    Mapdl.list_error_file
    Mapdl.list_files
    Mapdl.load_array
+   Mapdl.load_mesh
    Mapdl.load_table
    Mapdl.locked
    Mapdl.logger
