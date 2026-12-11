@@ -591,11 +591,6 @@ class _CorePlottingMixin(_CoreMixinBase):
         ValueError
             If given a wrong type for the ``savefig`` parameter.
 
-        Warns
-        -----
-        UserWarning
-            If the preceding plot command did not write a PNG file.
-
         Notes
         -----
         MAPDL display commands without a PyVista equivalent, such as
