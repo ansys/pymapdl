@@ -125,7 +125,7 @@ doc = [
 
 [dependency-groups]
 
-tox = ["tox==4.67.17"]
+tox = ["tox==4.67.21"]
 
 [tool.flit.module]
 name = "ansys.mapdl.core"
