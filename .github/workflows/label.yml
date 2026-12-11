@@ -104,7 +104,7 @@ jobs:
       pull-requests: write  # Needed to comment on pull requests with changelog info
     runs-on: ubuntu-latest
     steps:
-    - uses: ansys/actions/doc-changelog@06390ed64756cfc992121a6d6626a811e352c0e9 # v11.2.1
+    - uses: ansys/actions/doc-changelog@0d6b85c113763118d54066303e7fb187249b582a # v11.2.2
       with:
         bot-user: ${{ secrets.PYANSYS_CI_BOT_USERNAME }}
         bot-email: ${{ secrets.PYANSYS_CI_BOT_EMAIL }}
