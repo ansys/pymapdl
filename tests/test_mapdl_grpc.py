@@ -29,10 +29,11 @@ import weakref
 
 from ansys.api.mapdl.v0 import mapdl_pb2 as pb_types
 import grpc
+from grpc._channel import _InactiveRpcError
 import pytest
 
 from ansys.mapdl.core.errors import MapdlExitedError
-from ansys.mapdl.core.mapdl_grpc import MapdlGrpc, MapdlRuntimeError, _InactiveRpcError
+from ansys.mapdl.core.mapdl_grpc import MapdlGrpc, MapdlRuntimeError
 
 
 def _make_mock_mapdl():
@@ -960,7 +961,8 @@ class TestCtrlExitHardTimeout:
         dummy = self._Dummy(stub)
 
         with patch(
-            "ansys.mapdl.core.mapdl_grpc.sys.is_finalizing", return_value=finalizing
+            "ansys.mapdl.core._mapdl_grpc.health.sys.is_finalizing",
+            return_value=finalizing,
         ):
             dummy._ctrl("exit")
 
@@ -975,7 +977,7 @@ class TestCtrlExitHardTimeout:
 
         with (
             patch(
-                "ansys.mapdl.core.mapdl_grpc.sys.is_finalizing",
+                "ansys.mapdl.core._mapdl_grpc.health.sys.is_finalizing",
                 return_value=finalizing,
             ),
             pytest.raises(ValueError, match="boom"),
@@ -994,7 +996,8 @@ class TestCtrlExitHardTimeout:
 
         try:
             with patch(
-                "ansys.mapdl.core.mapdl_grpc.CTRL_EXIT_HARD_TIMEOUT_BUFFER_S", 0.1
+                "ansys.mapdl.core._mapdl_grpc.health.CTRL_EXIT_HARD_TIMEOUT_BUFFER_S",
+                0.1,
             ):
                 start = time.monotonic()
                 dummy._ctrl("exit", timeout=0.1)
@@ -1011,8 +1014,13 @@ class TestCtrlExitHardTimeout:
         dummy = self._Dummy(stub)
 
         with (
-            patch("ansys.mapdl.core.mapdl_grpc.sys.is_finalizing", return_value=True),
-            patch("ansys.mapdl.core.mapdl_grpc.threading.Thread") as mock_thread,
+            patch(
+                "ansys.mapdl.core._mapdl_grpc.health.sys.is_finalizing",
+                return_value=True,
+            ),
+            patch(
+                "ansys.mapdl.core._mapdl_grpc.health.threading.Thread"
+            ) as mock_thread,
         ):
             dummy._ctrl("exit")
 
