@@ -119,6 +119,7 @@ class _FakeMapdl(MapdlGrpc):
         self._geometry = None
         self._store_commands = False
         self.commands = []
+        self.array_queries = []
 
         self.model_nodes = nodes or {}
         self.model_elements = elements or {}
@@ -244,8 +245,12 @@ class _FakeMapdl(MapdlGrpc):
         assert item1.upper() == "COUNT"
         return float(len(self._entity_selection(entity.upper())))
 
+    def get_value(self, entity="", entnum="", item1="", **kwargs):
+        return self.get(entity=entity, entnum=entnum, item1=item1)
+
     def get_array(self, entity="", entnum="", item1="", **kwargs):
         self._reset_cache()
+        self.array_queries.append((entity.upper(), item1.upper()))
         ids = sorted(self._entity_selection(entity.upper())) or [0]
         return np.array(ids, float)
 
@@ -352,3 +357,90 @@ def test_expand_etblock_leaves_files_without_leading_etblock_unchanged(tmp_path,
     _expand_etblock(path)
 
     assert path.read_bytes() == text.encode()
+
+
+def _component_mapdl():
+    components = {"LEFT": ("NODE", [1, 2, 3]), "SECOND": ("ELEM", [2])}
+    mapdl = _two_tet_mapdl(components=components)
+    mapdl.cmsel("U", "LEFT")
+    mapdl.allsel()
+    mapdl.esel("S", "ELEM", "", 2)
+    mapdl.nsel("S", "NODE", "", 11)
+    return mapdl
+
+
+def test_to_pyvista_exports_whole_model_with_unselected_components():
+    mapdl = _component_mapdl()
+    assert mapdl.mesh.enum.tolist() == [2]
+
+    grid = mapdl.mesh.to_pyvista()
+
+    assert grid.cell_data["ansys_elem_num"].tolist() == [1, 2]
+    assert grid.point_data["ansys_node_num"].tolist() == list(range(1, 21))
+    assert grid.celltypes.tolist() == [pv.CellType.QUADRATIC_TETRA] * 2
+    left = grid.point_data["LEFT"]
+    assert left.dtype == np.bool_
+    assert np.flatnonzero(left).tolist() == [0, 1, 2]
+    assert grid.cell_data["SECOND"].tolist() == [False, True]
+    assert ("NODE", "NLIST") in mapdl.array_queries
+    arrays = [*grid.point_data, *grid.cell_data]
+    assert not [name for name in arrays if name.startswith("__")]
+
+
+def test_to_pyvista_restores_caller_selection():
+    mapdl = _component_mapdl()
+    assert mapdl.mesh.nnum.tolist() == [11]
+
+    mapdl.mesh.to_pyvista()
+
+    assert mapdl.mesh.nnum.tolist() == [11]
+    assert mapdl.mesh.enum.tolist() == [2]
+    assert mapdl.mesh.node_components == {}
+    assert list(mapdl.mesh.element_components) == ["SECOND"]
+    assert set(mapdl.model_components) == {"LEFT", "SECOND"}
+
+
+def test_to_pyvista_selected_only_exports_active_selection():
+    mapdl = _component_mapdl()
+    mapdl.nsle("S")
+
+    grid = mapdl.mesh.to_pyvista(selected_only=True)
+
+    assert grid.cell_data["ansys_elem_num"].tolist() == [2]
+    assert grid.point_data["ansys_node_num"].tolist() == list(range(11, 21))
+    assert "LEFT" not in grid.point_data
+    assert grid.cell_data["SECOND"].tolist() == [True]
+    assert mapdl.mesh.nnum.tolist() == list(range(11, 21))
+    assert list(mapdl.mesh.element_components) == ["SECOND"]
+
+
+def test_to_pyvista_force_linear_without_components():
+    mapdl = _component_mapdl()
+
+    grid = mapdl.mesh.to_pyvista(include_components=False, force_linear=True)
+
+    assert grid.celltypes.tolist() == [pv.CellType.TETRA] * 2
+    assert "LEFT" not in grid.point_data
+    assert "SECOND" not in grid.cell_data
+
+
+def test_to_pyvista_empty_model_returns_empty_grid():
+    mapdl = _FakeMapdl()
+
+    grid = mapdl.mesh.to_pyvista()
+
+    assert isinstance(grid, pv.UnstructuredGrid)
+    assert grid.n_points == 0
+    assert grid.n_cells == 0
+
+
+def test_to_pyvista_reuses_cached_grid_when_everything_is_selected(monkeypatch):
+    mapdl = _two_tet_mapdl()
+    cached = mapdl.mesh.grid
+    parse = MagicMock(side_effect=AssertionError("grid downloaded again"))
+    monkeypatch.setattr(mapdl.mesh, "_parse_vtk", parse)
+
+    grid = mapdl.mesh.to_pyvista(include_components=False)
+
+    assert grid is not cached
+    assert grid.cell_data["ansys_elem_num"].tolist() == [1, 2]
