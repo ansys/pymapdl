@@ -37,19 +37,48 @@ class DynamicOptions(CommandsBase):
         value : str
             Mass matrix multiplier for damping.
 
+        energy ratio : str
+            Provide a maximum damping energy to potential energy ratio that the software will try to
+            maintain while auto-adjusting the damping multiplier. This field is only valid if
+            automatic adjustment is activated. Defaults to 0.01.
+
+        energy ratio : str
+            Provide a maximum damping energy to potential energy ratio that the software will try to
+            maintain while auto-adjusting the damping multiplier. This field is only valid if
+            automatic adjustment is activated. Defaults to 0.01.
+
+        energy ratio : str
+            Provide a maximum damping energy to potential energy ratio that the software will try to
+            maintain while auto-adjusting the damping multiplier. This field is only valid if
+            automatic adjustment is activated. Defaults to 0.01.
+
+        energy ratio : str
+            Provide a maximum damping energy to potential energy ratio that the software will try to
+            maintain while auto-adjusting the damping multiplier. This field is only valid if
+            automatic adjustment is activated. Defaults to 0.01.
+
+        energy ratio : str
+            Provide a maximum damping energy to potential energy ratio that the software will try to
+            maintain while auto-adjusting the damping multiplier. This field is only valid if
+            automatic adjustment is activated. Defaults to 0.01.
+
         auto_adjust : str
-            Set this field to ``Auto``\ to enable the software to automatically vary the
-            mass matrix multiplier for damping to aid in convergence (adaptive mass
-            proportional damping).. When this field is set to ``Auto``, the value in
-            field 2 serves as the initial multiplier with a default of 1000. See the
-            `Notes
+            Set this field to ``Auto`` to enable the software to automatically vary the mass matrix
+            multiplier for damping to aid in convergence (adaptive mass proportional damping). When
+            this field is set to ``Auto``, the value in field 2 serves as the initial multiplier
+            with a default of 1000. See the `Notes
             <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_ALPHAD.html#ALPHAD.notes>`_
             section for details.
 
+        energy ratio : str
+            Provide a maximum damping energy to potential energy ratio that the software will try to
+            maintain while auto-adjusting the damping multiplier. This field is only valid if
+            automatic adjustment is activated. Defaults to 0.01.
+
         energy_ratio : str
-            Provide a maximum damping energy to potential energy ratio that the software
-            will try to maintain while auto-adjusting the damping multiplier. This field
-            is only valid if automatic adjustment is activated. Defaults to 0.01.
+            Provide a maximum damping energy to potential energy ratio that the software tries to
+            maintain while auto-adjusting the damping multiplier. This field is only valid if
+            automatic adjustment is activated. Defaults to 0.01.
 
         Notes
         -----
@@ -738,8 +767,8 @@ class DynamicOptions(CommandsBase):
             ``RESTOL`` is exceeded throughout the entire frequency range. Default = 0.05.
 
         orthtol : str
-            Tolerance that controls the orthonormality check of the Krylov subspace
-            vectors. Valid values range from 0 to 1. The default is 1E-8.
+            Tolerance that controls the orthonormality check of the Krylov subspace vectors. Valid
+            values range from 0 to 1. The default is 1E-8.
 
         Notes
         -----
@@ -1946,11 +1975,11 @@ class DynamicOptions(CommandsBase):
             Defaults to 0.0.
 
         oslm2 : str
-            Specifies the oscillation limit for automatic time stepping of second order
-            transients (for example, structural transients). The automatic time stepping
-            algorithm will adjust to have approximately the specified number of points
-            per cycle. You can specify a negative number (for example, -1) to define a
-            time increment that is independent of the oscillation limit.
+            Specifies the oscillation limit for automatic time stepping of second order transients
+            (for example, structural transients). The automatic time stepping algorithm will adjust
+            to have approximately the specified number of points per cycle. You can specify a
+            negative number (for example, -1) to define a time increment that is independent of the
+            oscillation limit.
 
         Notes
         -----

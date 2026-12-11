@@ -1518,9 +1518,9 @@ class SpectrumOptions(CommandsBase):
               necessary files will be cleaned up for the new spectrum analysis.
 
         speccum : str
-            Key to cumulate all response spectra solutions in ``Jobname.rst``\ when
-            multiple response spectra are calculated (only supported for SPRS and DDAM
-            analyses with ``Elcalc``\ = YES):
+            Key to cumulate all response spectra solutions in ``Jobname.rst`` when multiple response
+            spectra are calculated (only supported for SPRS and DDAM analyses with ``Elcalc`` =
+            YES):
 
             * ``NO`` - Do not cumulate the response spectra solutions (default).
 

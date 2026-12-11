@@ -515,34 +515,32 @@ class AnalysisOptions(CommandsBase):
         Parameters
         ----------
         termkey : str
-            Enables or disables the solution termination if a model has constraint
-            equations with too many terms:
+            Enables or disables the solution termination if a model has constraint equations with
+            too many terms:
 
-            * ``ON`` - Automatically terminates the simulation with an error message
-              (see Notes) upon encountering a model that has constraint equations with
-              too many terms (default).
+            * ``ON`` - Automatically terminates the simulation with an error message (see Notes)
+              upon encountering a model that has constraint equations with too many terms (default).
 
-            * ``OFF`` - Disables automatic termination, and instead allows the solution
-              to continue even if a model has constraint equations with too many terms.
+            * ``OFF`` - Disables automatic termination, and instead allows the solution to continue
+              even if a model has constraint equations with too many terms.
 
         Notes
         -----
 
         .. _CEFILTER_notes:
 
-        A model with one or more constraint equations with too many terms is ill-posed,
-        requires excessive memory allocation and solution times, and may never converge. By
-        default, the program automatically terminates the simulation of such models with an
-        error message stating that there were too many constraint equation terms. One reason
-        this can occur is the misuse of `Remote Points
+        A model with one or more constraint equations with too many terms is ill-posed, requires
+        excessive memory allocation and solution times, and may never converge. By default, the
+        program automatically terminates the simulation of such models with an error message stating
+        that there were too many constraint equation terms. One reason this can occur is the misuse
+        of `Remote Points
         <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/wb_sim/ds_remote_point.html>`_
-        in the Mechanical application, which create MPC equations. Best practice is to
-        revise your model to have constraint equations with less terms.
+        in the Mechanical application, which create MPC equations. Best practice is to revise your
+        model to have constraint equations with less terms.
 
-        If, instead, you wish to allow the solution to continue with increased solution time
-        and memory requirements without changing your model, issue `CEFILTER
-        <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_CEFILTER.html>`_,OFF
-        to bypass the automatic termination.
+        If, instead, you wish to allow the solution to continue with increased solution time and
+        memory requirements without changing your model, issue :ref:`cefilter`,OFF to bypass the
+        automatic termination.
         """
         command = f"CEFILTER,{termkey}"
         return self.run(command, **kwargs)
@@ -3111,41 +3109,72 @@ class AnalysisOptions(CommandsBase):
             spectrum analysis, rerun the modal analysis with ``Wrtfull`` = ON, or use the :ref:`wrfull` command.
 
         lm_key : str
-            Controls use of the PCG solver for ``MPC184``  elements that involve the Lagrange multiplier method.
-            This option applies only to the PCG solver when used in static analyses, full transient analyses,
-            and modal analyses that use the PCG Lanczos mode-extraction method ( :ref:`modopt`,LANPCG).
+            Controls use of the PCG solver for `MPC184
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_MPC184.html>`_
+            elements that involve the mixed u-P (Lagrange multiplier) method.
 
-            * ``ON`` - Allow use of the PCG solver with certain ``MPC184`` element types that use the Lagrange
-              multiplier method. (default)
+            By default (``LM_KEY`` = OFF), the PCG solver will automatically detect mixed u-P
+            element types (`PLANE182
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_PLANE182.html>`_,
+            `PLANE183
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_PLANE183.html>`_,
+            `MPC184
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_MPC184.html>`_,
+            `SOLID185
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_SOLID185.html>`_,
+            `SOLID186
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_SOLID186.html>`_,
+            and `SOLID187
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_SOLID187.html>`_)
+            and enable the analysis to use the PCG solver. This default option only supports static
+            and full transient analyses.
 
-            * ``OFF`` - Do not use the PCG solver with any ``MPC184`` element types that use the Lagrange
-              multiplier method.
+            The alternative option (``LM_KEY`` = ON) invokes the PCG solver for models with `MPC184
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_MPC184.html>`_
+            as the only elements formulated with Lagrange multipliers. This option applies only to
+            the PCG solver when used in static analyses, full transient analyses, and modal analyses
+            that use the PCG Lanczos mode-extraction method (:ref:`modopt`,LANPCG).
 
-            The Lagrange multiplier method used by ``MPC184`` elements transfers the Lagrange multipliers into
-            multiple point constraints and, hence, can be solved by the PCG solver. The current ``MPC184``
+            * ``ON`` - Allow use of the PCG solver with certain `MPC184
+              <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_MPC184.html>`_
+              element types that use the Lagrange multiplier method. This option does not support
+              models with any other mixed u-P element types.
+
+            * ``OFF`` - Use the PCG solver with any `MPC184
+              <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_MPC184.html>`_
+              element types that use the mixed u-P (Lagrange multiplier) method (default).
+
+            The alternative Lagrange multiplier method (``LM_KEY`` = ON) used by `MPC184
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_MPC184.html>`_
+            elements transfers the Lagrange multipliers into multiple point constraints and, hence,
+            can be solved by the PCG solver. The current `MPC184
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_MPC184.html>`_
             element types supported are: `rigid beam
-            <https://ansyshelp.ansys.com/Views/Secured/corp/v232/en/ans_elem/Hlp_E_MPC184link.html#mpc184linkprores>`_,
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_MPC184link.html>`_,
             `rigid link
-            <https://ansyshelp.ansys.com/Views/Secured/corp/v232/en/ans_elem/Hlp_E_MPC184link.html#mpc184linkprores>`_,
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_MPC184link.html>`_,
             `slider
-            <https://ansyshelp.ansys.com/Views/Secured/corp/v232/en/ans_elem/Hlp_E_MPC184slid.html#mpc184slidprores>`_,
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_MPC184slid.html>`_,
             `revolute joint
-            <https://ansyshelp.ansys.com/Views/Secured/corp/v232/en/ans_elem/Hlp_E_MPC184revo.html#mpc184revoprores>`_,
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_MPC184revo.html>`_,
             `universal joint
-            <https://ansyshelp.ansys.com/Views/Secured/corp/v232/en/ans_elem/Hlp_E_MPC184univ.html#mpc184univprores>`_,
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_MPC184univ.html>`_,
             `translational joint
-            <https://ansyshelp.ansys.com/Views/Secured/corp/v232/en/ans_elem/Hlp_E_MPC184tran.html#mpc184transprores>`_,
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_MPC184tran.html>`_,
             `cylindrical joint
-            <https://ansyshelp.ansys.com/Views/Secured/corp/v232/en/ans_elem/Hlp_E_MPC184cyl.html#mpc184cylinprores>`_,
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_MPC184cyl.html>`_,
             `weld joint
-            <https://ansyshelp.ansys.com/Views/Secured/corp/v232/en/ans_elem/Hlp_E_MPC184weld.html#mpc184weldprores>`_,
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_MPC184weld.html>`_,
             `spherical joint
-            <https://ansyshelp.ansys.com/Views/Secured/corp/v232/en/ans_elem/Hlp_E_MPC184sphe.html#mpc184spherprores>`_,
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_MPC184sphe.html>`_,
             and `general joint
-            <https://ansyshelp.ansys.com/Views/Secured/corp/v232/en/ans_elem/Hlp_E_MPC184gen.html#mpc184generprores>`_
-            . For all other ``MPC184`` element types, the PCG solver cannot be used, and the equation solver
-            automatically switches to the sparse solver regardless of the ``LM_Key`` setting on :ref:`pcgopt`.
-            The :ref:`msave` command does not support the ``LM_Key`` = ON option.
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_MPC184gen.html>`_.
+            However, if the Lagrange multiplier constraint equations for these element types involve
+            degrees of freedom that are already constrained by other equations, the PCG solver
+            cannot be used. In this case, the sparse solver is called instead. For all other `MPC184
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_MPC184.html>`_
+            element types, the PCG solver cannot be used, and the equation solver automatically
+            switches to the sparse solver regardless of the ``LM_Key`` setting on ``PCGOPT``.
 
         Notes
         -----
@@ -3616,17 +3645,13 @@ class AnalysisOptions(CommandsBase):
 
         .. _PREA_notes:
 
-        .. note::
+        **Note:**
 
-           \ The `PREA
-           <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_PREA.html>`_\
-           command requires both an Ansys Mechanical Enterprise license *and*\ a
-           Structures AI+ license.
+        The :ref:`prea` command requires both an Ansys Mechanical Enterprise license *and* a
+        Structures AI+ license.
 
-        Use the `PREA
-        <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_PREA.html>`_\
-        command to begin resource prediction for the current load step, analysis type,
-        solver type, and core count. This command estimates the following:
+        Use the :ref:`prea` command to begin resource prediction for the current load step, analysis
+        type, solver type, and core count. This command estimates the following:
 
         * Solution elapsed time
 
@@ -3636,30 +3661,27 @@ class AnalysisOptions(CommandsBase):
 
         * GPU recommendation
 
-        **Usage**\
+        **Usage**
 
-        Issue `PREA
-        <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_PREA.html>`_\
-        after you set the analysis type and solver type to ensure accurate prediction.
+        Issue :ref:`prea` after you set the analysis type and solver type to ensure accurate
+        prediction.
 
-        A successful prediction **does not guarantee**\ a successful solution. For example,
-        resource prediction cannot determine convergence for nonlinear static analyses or
-        PCG iterative solvers.
+        A successful prediction **does not guarantee** a successful solution. For example, resource
+        prediction cannot determine convergence for nonlinear static analyses or PCG iterative
+        solvers.
 
-        Predictions apply only to solutions using distributed-memory parallel (DMP)
-        processing. Results **do not**\ reflect hybrid parallel usage.
+        Predictions apply only to solutions using distributed-memory parallel (DMP) processing.
+        Results **do not** reflect hybrid parallel usage.
 
         The resource prediction feature generates two charts:
 
-        * **First chart**: Shows predictions for the core count specified with the ``-np``\
-          option. This chart can include any number of cores. For core counts above 128,
-          `PREA
-          <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_PREA.html>`_\
-          still generates predictions, but accuracy diminishes.
+        * **First chart**: Shows predictions for the core count specified with the ``-np`` option.
+          This chart can include any number of cores. For core counts above 128, :ref:`prea` still
+          generates predictions, but accuracy diminishes.
 
         * **Second chart**: Shows predictions for a range of core counts from 4 to 128.
 
-        **Supported Analysis and Solver Types**\
+        **Supported Analysis and Solver Types**
 
         Predictions for solution time, memory, and disk usage:
 
@@ -3683,9 +3705,9 @@ class AnalysisOptions(CommandsBase):
 
         * Harmonic analysis using the full method (FULL) with mesh decomposition
 
-        **Predicted Metrics and Output Format**\
+        **Predicted Metrics and Output Format**
 
-        .. list-table::
+        .. flat-table::
            :header-rows: 1
 
            * - Metric
@@ -3699,17 +3721,17 @@ class AnalysisOptions(CommandsBase):
            * - GPU Recommendation
              - Displayed as a table in the output
 
-        **GPU Accelerator Requirements**\
+        **GPU Accelerator Requirements**
 
-        To maximize GPU accelerator performance, see `Requirements for the GPU Accelerator
-        in the Mechanical APDL Application
+        To maximize GPU accelerator performance, see `Requirements for the GPU Accelerator in the
+        Mechanical APDL Application
         <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/installation/unix_gpureqt.html>`_
-        (Linux) and `Requirements for the GPU Accelerator in the Mechanical APDL Application
-        in the Ansys, Inc. Installation Guides
+        (Linux) and `Requirements for the GPU Accelerator in the Mechanical APDL Application in the
+        Ansys, Inc. Installation Guides
         <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/installation/win_gpureqt.html>`_
         (Windows).
 
-        **Resource Prediction in the Mechanical Application**\
+        **Resource Prediction in the Mechanical Application**
 
         For information on using resource prediction in the Mechanical application, see
         `Understanding Resource Prediction for the Solution in the Mechanical User's Guide
@@ -4234,9 +4256,13 @@ class AnalysisOptions(CommandsBase):
               ``Sename`` if specified (default).
 
         seedgekey : str
-            Option-specific command argument. Refer to the `SEOPT command documentation
-            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_SEOPT.html>`_
-            for details.
+            Key to control confidentiality of the shape of the substructure finite element model:
+
+            * ``ON`` - Substructure edges are written to the ``.sub`` file and can be viewed as an
+              edge outline in graphics displays in the use pass by issuing :ref:`eplot` (default).
+
+            * ``OFF`` - Substructure edges are not written to the ``.sub`` file and cannot be viewed
+              as an edge outline in graphics displays in the use pass.
 
         Notes
         -----

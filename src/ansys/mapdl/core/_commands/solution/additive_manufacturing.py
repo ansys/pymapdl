@@ -38,10 +38,11 @@ class AdditiveManufacturing(CommandsBase):
         numbeams : str
             Number of beams used in the build process. Default = 1.
 
-        power, absorptivity : str
-            Option-specific command argument. Refer to the `AMBEAM command documentation
-            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_AMBEAM.html>`_
-            for details.
+        power : str
+            (Optional) Beam power for the build process.
+
+        absorptivity : str
+            (Optional) Beam absorptivity value. Must be between 0 and 1. Default = 1.
 
         Notes
         -----
@@ -131,10 +132,13 @@ class AdditiveManufacturing(CommandsBase):
             <https://ansyshelp.ansys.com/Views/Secured/corp/v232/en//ans_cmd/Hlp_C_AMBUILD.html>`_ for
             further information.
 
-        val5, val6 : str
-            Option-specific command argument. Refer to the `AMBUILD command documentation
-            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_AMBUILD.html>`_
-            for details.
+        val5 : str
+            Fifth value of the ``option``. For ``option`` = SEQUENCE, a value of the edited sequence
+            ``Item`` (for example, the ``typeOpt`` of a TIME item).
+
+        val6 : str
+            Sixth value of the ``option``. For ``option`` = SEQUENCE, a value of the edited sequence
+            ``Item`` (for example, the ``volOpt`` of a TIME item).
 
         Notes
         -----
@@ -206,43 +210,38 @@ class AdditiveManufacturing(CommandsBase):
             Convection coefficient from the part to the enclosure gas.
 
         radopt : str
-            Flag to enable radiation losses from the part to the enclosure. Allowed
-            values: 0 (No radiation, default), 1 (Enabled).
+            Flag to enable radiation losses from the part to the enclosure. Allowed values: 0 (No
+            radiation, default), 1 (Enabled).
 
         emis : str
-            Surface emissivity value for radiation losses. This value must be between 0
-            (no radiation) and 1 (perfect blackbody emitter). A value is required if
-            radiation is enabled.
+            Surface emissivity value for radiation losses. This value must be between 0 (no
+            radiation) and 1 (perfect blackbody emitter). A value is required if radiation is
+            enabled.
 
         sbc : str
-            Stefan-Boltzmann constant in consistent unit system. If the value is not
-            provided, the solver unit system (defined with `/UNITS
-            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_UNITS.html>`_)
-            is used to define the constant in consistent units. The value defaults to a
-            number in the following table, depending on your unit system. The value must
-            be supplied if using a custom `/UNITS
-            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_UNITS.html>`_,USER
-            unit system.
+            Stefan-Boltzmann constant in consistent unit system. If the value is not provided, the
+            solver unit system (defined with :ref:`units`) is used to define the constant in
+            consistent units. The value defaults to a number in the following table, depending on
+            your unit system. The value must be supplied if using a custom :ref:`units`,USER unit
+            system.
 
-            .. list-table::
-               :header-rows: 2
+            .. flat-table:: Stefan-Boltzmann constant default values
+               :header-rows: 1
 
-               * - Stefan-Boltzmann constant default values
-                 - -
                * - Unit system
                  - Default value
                * - MKS or SI units
-                 - (see command documentation for equation)
+                 - (see command documentation for this equation)
                * - CGS units
-                 - (see command documentation for equation)
+                 - (see command documentation for this equation)
                * - MPA units
-                 - (see command documentation for equation)
+                 - (see command documentation for this equation)
                * - µMKS units
-                 - (see command documentation for equation)
+                 - (see command documentation for this equation)
                * - BFT units
-                 - (see command documentation for equation)
+                 - (see command documentation for this equation)
                * - BIN units
-                 - (see command documentation for equation)
+                 - (see command documentation for this equation)
 
         Notes
         -----

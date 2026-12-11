@@ -898,9 +898,9 @@ class CrossSections(CommandsBase):
             type of cross-section.
 
         val13, val14 : str
-            Values, such as thickness or the length of a side or the numbers of cells
-            along the width, that describe the geometry of a section. The terms
-            ``VAL1``, ``VAL2``, etc. are specialized for each type of cross-section.
+            Values, such as thickness or the length of a side or the numbers of cells along the
+            width, that describe the geometry of a section. The terms ``VAL1``, ``VAL2``, etc. are
+            specialized for each type of cross-section.
 
         Notes
         -----
@@ -1972,9 +1972,8 @@ class CrossSections(CommandsBase):
             further information.
 
         value1, value2, value3, value4 : str
-            The semantic labels for ``Value1``, ``Value2``, ``Value3``\ and ``Value4``\
-            as well as their descriptions and default/range values depend on the
-            ``Keyword``\ setting.
+            The semantic labels for ``Value1``, ``Value2``, ``Value3`` and ``Value4`` as well as
+            their descriptions and default/range values depend on the ``Keyword`` setting.
 
         Notes
         -----

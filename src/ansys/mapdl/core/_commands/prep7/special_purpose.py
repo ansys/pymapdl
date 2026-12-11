@@ -1615,10 +1615,8 @@ class SpecialPurpose(CommandsBase):
 
         .. _FGRAD_notes:
 
-        The `FGRAD
-        <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_FGRAD.html>`_\
-        command specifies the consideration of field-dependent gradients in coupled-field
-        analyses.
+        The :ref:`fgrad` command specifies the consideration of field-dependent gradients in
+        coupled-field analyses.
 
         When the derivatives are calculated numerically, the perturbation size is used.
 

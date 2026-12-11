@@ -372,110 +372,82 @@ class Elements(CommandsBase):
         Parameters
         ----------
         elem : str
-            Element to be included in the evaluation. If ALL, the command evaluates the
-            element solutions for *all*\ selected elements (`ESEL
-            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_ESEL.html>`_).
-            A component name is also valid.
+            Element to be included in the evaluation. If ALL, the command evaluates the element
+            solutions for *all* selected elements (:ref:`esel`). A component name is also valid.
 
-        fname, kout : str
-            Option-specific command argument. Refer to the `EENS command documentation
-            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_EENS.html>`_
-            for details.
+        fname : str
+            Result file name.
+
+            File name and directory path (248 characters maximum, including the characters needed
+            for the directory path). An unspecified directory path defaults to the working
+            directory; in this case, you can use all 248 characters for the file name.
+
+            The file name defaults to ``Jobname``. Applicable only when evaluated element results
+            are output to a result file (``KOut`` = 0 or blank).
+
+        kout : str
+            Definition of KOut
+
+            * ``0`` - Or blank. Evaluated element results are saved in the result file (default).
+
+            * ``1`` - Evaluated element results are converted to initial-state data at the
+              integration points.
 
         Notes
         -----
 
         .. _EENS_notes:
 
-        * ``Fname`` - Result file name..
+        This action command calculates element results (such as strains and stresses) based on the
+        curvature that is caused by bending or twisting. Membrane deformation is ignored. This
+        command can be used to evaluate element solutions without running a regular finite element
+        simulation, which may be useful during the design phase of a product that requires frequent
+        shape changes.
 
-          File name and directory path (248 characters maximum, including the characters
-          needed for the directory path). An unspecified directory path defaults to the
-          working directory; in this case, you can use all 248 characters for the file
-          name.
-
-          The file name defaults to ``Jobname``. Applicable only when evaluated element
-          results are output to a result file (``KOut``\ = 0 or blank).
-
-        * Unused field.
-
-        * ``KOUT`` - Definition of KOut
-
-          * ``0`` - Or blank. Evaluated element results are saved in the result file
-            (default).
-
-          * ``1`` - Evaluated element results are converted to initial-state data at the
-            integration points.
-
-        This action command calculates element results (such as strains and stresses) based
-        on the curvature that is caused by bending or twisting. Membrane deformation is
-        ignored. This command can be used to evaluate element solutions without running a
-        regular finite element simulation, which may be useful during the design phase of a
-        product that requires frequent shape changes.
-
-        `EENS
-        <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_EENS.html>`_\
-        supports structural 3D shell elements `SHELL181
+        :ref:`eens` supports structural 3D shell elements `SHELL181
         <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_SHELL181.html>`_
         and `SHELL281
         <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_SHELL281.html>`_
         with regular stiffness option (KEYOPT(1) = 0).
 
-        `EENS
-        <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_EENS.html>`_\
-        evaluates element results based on the element definition and assumed element
+        :ref:`eens` evaluates element results based on the element definition and assumed element
         deformation. The assumptions are:
 
-        * The selected elements are part of a slender structure with a large
-          span-to-thickness ratio.
+        * The selected elements are part of a slender structure with a large span-to-thickness
+          ratio.
 
-        * The structure is initially flat and subjected predominantly to bending and
-          twisting deformation. The membrane and transverse deformations are negligible.
+        * The structure is initially flat and subjected predominantly to bending and twisting
+          deformation. The membrane and transverse deformations are negligible.
 
         * Material behaviors are mostly linear.
 
-        With these assumptions, the element deformation can be adequately represented with
-        the curvature of the element. For a `SHELL281
+        With these assumptions, the element deformation can be adequately represented with the
+        curvature of the element. For a `SHELL281
         <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_SHELL281.html>`_
-        element, the element curvature is computed directly with element geometry. For
-        `SHELL181
+        element, the element curvature is computed directly with element geometry. For `SHELL181
         <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_SHELL181.html>`_
         elements, the curvature is computed from the surface normal of a slender structure.
 
-        The recovered element results can be output in one of two forms, either saved to the
-        result (RST) file or converted to initial-state data, controlled with ``KOut``.
+        The recovered element results can be output in one of two forms, either saved to the result
+        (RST) file or converted to initial-state data, controlled with ``KOut``.
 
-        `EENS
-        <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_EENS.html>`_\
-        can be issued multiple times, with behavior as follows:
+        :ref:`eens` can be issued multiple times, with behavior as follows:
 
-        * When ``KOut``\ = 0, the newly issued `EENS
-          <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_EENS.html>`_\
-          command overwrites the previously generated result file if ``Fname``\ is not
-          specified or if the same ``Fname``\ is used. Multiple result files can be
-          generated by specifying a new ``Fname``\ for each `EENS
-          <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_EENS.html>`_\
+        * When ``KOut`` = 0, the newly issued :ref:`eens` command overwrites the previously
+          generated result file if ``Fname`` is not specified or if the same ``Fname`` is used.
+          Multiple result files can be generated by specifying a new ``Fname`` for each :ref:`eens`
           command.
 
-        * When ``KOut``\ = 1, the newly issued `EENS
-          <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_EENS.html>`_\
-          command causes the *accumulation*\ of initial state data for the same elements as
-          in the previous `EENS
-          <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_EENS.html>`_\
-          command.
+        * When ``KOut`` = 1, the newly issued :ref:`eens` command causes the *accumulation* of
+          initial state data for the same elements as in the previous :ref:`eens` command.
 
-        Element outputs to the result file (``KOut``\ = 0)
+        Element outputs to the result file (``KOut`` = 0)
 
-        The following table shows the element outputs saved in the result file. The items
-        are available for both printing (`PRESOL
-        <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_PRESOL.html>`_)
-        and plotting (`PLESOL
-        <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_PLESOL.html>`_)
-        commands for postprocessing. The `RSYS
-        <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_RSYS.html>`_\
-        command can be used to transform the coordinate system.
+        The following table shows the element outputs saved in the result file. The items are
+        available for both printing (:ref:`presol`) and plotting (:ref:`plesol`) commands for
+        postprocessing. The :ref:`rsys` command can be used to transform the coordinate system.
 
-        .. list-table::
+        .. flat-table::
            :header-rows: 1
 
            * - Name
@@ -487,68 +459,59 @@ class Elements(CommandsBase):
            * - MAT
              - Material number
            * - XC, YC, ZC
-             - Location where results are reported:sup:`[a]`\
+             - Location where results are reported\ :sup:`[a]`
            * - S: X, Y, Z, XY, YZ, XZ
-             - Stresses:sup:`[b]`\ :sup:`[c]`\
+             - Stresses\ :sup:`[b]` :sup:`[c]`
            * - EPEL:X, Y, Z, XY, YZ, XZ
-             - Elastic strains:sup:`[b]`\ :sup:`[c]`\
+             - Elastic strains\ :sup:`[b]` :sup:`[c]`
 
-        Conversion of the evaluated result to initial-state data (``KOut``\ = 1)
+        :sup:`[a]` Available only at the centroid as a :ref:`get` item.
 
-        The stresses at the integration points can be converted to the initial-state data
-        under the following conditions:
+        :sup:`[b]` Stresses and strains in the element coordinate system are available at all
+        section points through the thickness. If layers are in use, the results are in the layer
+        coordinate system.
+
+        :sup:`[c]` The shear components of stress and strain are always close to zero.
+
+        Conversion of the evaluated result to initial-state data (``KOut`` = 1)
+
+        The stresses at the integration points can be converted to the initial-state data under the
+        following conditions:
 
         * Stresses are in the element solution coordinate systems.
 
         * Initial-state data are at the element integration points.
 
-        The converted data is saved in the database and can be used in a subsequent analysis
-        with additional user defined solution controls, loads, and boundary conditions.
+        The converted data is saved in the database and can be used in a subsequent analysis with
+        additional user defined solution controls, loads, and boundary conditions.
 
-        The `INISTATE
-        <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_INISTATE.html>`_\
-        command can be used to write, read, list, and delete the converted data.
+        The :ref:`inistate` command can be used to write, read, list, and delete the converted data.
 
-        The following limitations for `EENS
-        <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_EENS.html>`_\
-        apply:
+        The following limitations for :ref:`eens` apply:
 
-        * To obtain detailed element results in both in-plane and thickness directions,
-          consider using advanced layer data storage option (KEYOPT(8) = 1 or 2) and full
-          integration option (KEYOPT(3) = 2) for `SHELL181
+        * To obtain detailed element results in both in-plane and thickness directions, consider
+          using advanced layer data storage option (KEYOPT(8) = 1 or 2) and full integration option
+          (KEYOPT(3) = 2) for `SHELL181
           <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_SHELL181.html>`_.
 
-        * When meshed with `SHELL181
-          <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_SHELL181.html>`_
-          elements, the surface normal directions are approximated by averaging the element
-          normal directions at the shared nodes. The advanced curved-shell formulation
-          (KEYOPT(5) = 1) is required to incorporate the computation of surface normal
-          directions. A refined `SHELL181
-          <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_SHELL181.html>`_
-          mesh may be required at the high curvature regions.
+        * When meshed with `SHELL181`_ elements, the surface normal directions are approximated by
+          averaging the element normal directions at the shared nodes. The advanced curved-shell
+          formulation (KEYOPT(5) = 1) is required to incorporate the computation of surface normal
+          directions. A refined `SHELL181`_ mesh may be required at the high curvature regions.
 
-        * The recovered curvatures at a `SHELL181
-          <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_SHELL181.html>`_
-          element with degenerated triangular shape may not be accurate, especially when
-          these elements are located at the structure's boundaries.
+        * The recovered curvatures at a `SHELL181`_ element with degenerated triangular shape may
+          not be accurate, especially when these elements are located at the structure's boundaries.
 
-        * The stresses are computed with elastic material properties. If nonlinear materials
-          are defined, only the linear material behaviors are accounted for in the `EENS
-          <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_EENS.html>`_\
-          command.
+        * The stresses are computed with elastic material properties. If nonlinear materials are
+          defined, only the linear material behaviors are accounted for in the :ref:`eens` command.
 
-        * Both isotropic and orthotropic materials are supported. See the Element Reference
-          for more details on the `element coordinate systems
+        * Both isotropic and orthotropic materials are supported. See the Element Reference for more
+          details on the `element coordinate systems
           <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_CH2_3.html>`_
           in which the material properties are evaluated.
 
-        * The `EMODIF
-          <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_EMODIF.html>`_\
-          command is not recommended for the generation of `SHELL181
-          <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_SHELL181.html>`_
-          elements due to the insufficient geometric information for the `EENS
-          <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_EENS.html>`_\
-          command.
+        * The :ref:`emodif` command is not recommended for the generation of `SHELL181`_ elements
+          due to the insufficient geometric information for the :ref:`eens` command.
         """
         command = f"EENS,{elem},{fname},,{kout}"
         return self.run(command, **kwargs)
@@ -1629,21 +1592,24 @@ class Elements(CommandsBase):
             Value increment within the specified range. Default = 1.
 
         item : str
-            Label identifying the selection item. See `Table 122: EMSEL - Valid Type,
-            Item and Component Labels
+            Label identifying the selection item. See `Table 122: EMSEL - Valid Type, Item and
+            Component Labels
             <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_EMSEL.html#emsel.tab.1>`_.
 
-            * ``Item``\ defaults to REINF when ``Type``\ = S, A, or U.
+            * ``Item`` defaults to REINF when ``Type`` = S, A, or U.
 
-            * ``Item``\ defaults to ALL when ``Type``\ = ALL, CLEAR, STAT, or LIST.
+            * ``Item`` defaults to ALL when ``Type`` = ALL, CLEAR, STAT, or LIST.
 
             For more information, see `"Notes"
             <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_EMSEL.html#emsel_notes>`_.
 
         comp : str
-            Option-specific command argument. Refer to the `EMSEL command documentation
-            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_EMSEL.html>`_
-            for details.
+            Component label for selection and listing when ``Type`` = S, A, U, or LIST. See `Table
+            122: EMSEL - Valid Type, Item and Component Labels
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_EMSEL.html#emsel.tab.1>`_.
+
+            For more information, see `"Notes"
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_EMSEL.html#emsel_notes>`_.
 
         Notes
         -----
@@ -3779,12 +3745,9 @@ class Elements(CommandsBase):
         <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_TARGE170.html>`_
         and `CONTA177
         <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_CONTA177.html>`_).
-        Once you issue `TSHAPE
-        <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_TSHAPE.html>`_,
-        all subsequent target elements generated via the direct element generation technique
-        will have the same shape, until you issue `TSHAPE
-        <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_TSHAPE.html>`_\
-        again with a different ``Shape``\ value.
+        Once you issue :ref:`tshape`, all subsequent target elements generated via the direct
+        element generation technique will have the same shape, until you issue :ref:`tshape` again
+        with a different ``Shape`` value.
 
         **Example Usage**
 
@@ -3793,8 +3756,7 @@ class Elements(CommandsBase):
         * `Nonlinear Transient Analysis of a Camshaft Assembly
           <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_tec/teccamshaft.html>`_
 
-        * `Rotordynamics of a Shaft Assembly Based on a Representative Model of Nelson-Vaugh
-          Rotor
+        * `Rotordynamics of a Shaft Assembly Based on a Representative Model of Nelson-Vaugh Rotor
           <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_tec/tecrotordyn.html>`_
 
         * `Transient Dynamic Analysis of a Digger-Arm Assembly

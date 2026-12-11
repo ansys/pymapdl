@@ -368,9 +368,16 @@ class FeConstraints(CommandsBase):
               of this option.
 
         irstrtflag : str
-            Option-specific command argument. Refer to the `DDELE command documentation
-            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_DDELE.html>`_
-            for details.
+            Controls how the :ref:`ddele` information is used during a `restart analysis
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_bas/Hlp_G_BAS3_12.html>`_.
+
+            * ``0`` - Retain the :ref:`ddele` information for subsequent restart analysis (default).
+
+            * ``1`` - Ignore the :ref:`ddele` information for subsequent restart analysis.
+
+            See `"Notes"
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_DDELE.html#DDELE.notes>`_
+            for more information about this argument.
 
         Notes
         -----

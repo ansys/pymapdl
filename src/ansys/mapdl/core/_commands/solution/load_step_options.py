@@ -173,9 +173,16 @@ class LoadStepOptions(CommandsBase):
             The program automatically determines the default based on the physics of the model.
 
         forcekey : str
-            Option-specific command argument. Refer to the `DELTIM command documentation
-            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_DELTIM.html>`_
-            for details.
+            Force the time increments at the beginning and end of a load step to adhere to
+            user-defined time increments. This option is valid when automatic time incrementation is
+            activated (:ref:`autots`,ON).
+
+            * ``OFF`` - (Default.) Can adjust the beginning and end of load step time increment.
+
+            * ``FORCE`` - Strictly adhere to user-specified time incrementation until the last
+              substep of the load step. At this point, the remaining time specified for the load
+              step is used as the time increment (even if it is smaller than the minimum time
+              increment).
 
         Notes
         -----

@@ -965,18 +965,16 @@ class MiscLoads(CommandsBase):
             * ``VAL13`` - Port number if the incident power is required on the port
 
         kcn : str
-            A predefined local (``KCN``\ >10) or global (``KCN``\ = 0) Cartesian
-            coordinate system number used to specify the direction of normal velocity
-            for ``Wavetype``\ = BACK. Defaults to the global Cartesian coordinate system
-            (``KCN``\ = 0). The local Z-direction must be the direction of normal
-            velocity.
+            A predefined local (``KCN`` >10) or global (``KCN`` = 0) Cartesian coordinate system
+            number used to specify the direction of normal velocity for ``Wavetype`` = BACK.
+            Defaults to the global Cartesian coordinate system (``KCN`` = 0). The local Z-direction
+            must be the direction of normal velocity.
 
         Notes
         -----
         Use the :ref:`asol` command to activate the scattered field algorithm and the :ref:`ascres` command
         for output control with the scattered field algorithm. Refer to `Acoustics
         <https://ansyshelp.ansys.com/Views/Secured/corp/v232/en/ans_thry/thyacous_poroelastic.html>`_
-
 
         """
         command = f"AWAVE,{wavenum},{wavetype},{opt1},{opt2},{val1},{val2},{val3},{val4},{val5},{val6},{val7},{val8},{val9},{val10},{val11},{val12},{val13},{kcn}"
@@ -1272,15 +1270,11 @@ class MiscLoads(CommandsBase):
             (defaults to ``NODE`` ), in steps of ``NINC`` (defaults to 1).
 
         lsic : str
-            To apply the initial condition at a load step other than the first step,
-            issue the `IC
-            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_IC.html>`_\
-            command at that load step. Specify ``LSIC``\ in the field at that load step
-            to tell the solver that this is a Load Step Initial Condition. See `"Example
-            Usage"
+            To apply the initial condition at a load step other than the first step, issue the
+            :ref:`ic` command at that load step. Specify ``LSIC`` in the field at that load step to
+            tell the solver that this is a Load Step Initial Condition. See `"Example Usage"
             <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_IC.html#IC.example>`_.
-            This option is only valid for the static and full transient (`TRNOPT
-            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_TRNOPT.html>`_,FULL)
+            This option is only valid for the static and full transient (:ref:`trnopt`,FULL)
             analysis type.
 
         Notes
@@ -2472,31 +2466,27 @@ class MiscLoads(CommandsBase):
         Parameters
         ----------
         hostname : str
-            Specifies the host machine on which the coupling service is running (to
-            which the co-simulation participant/solver must connect) in a System
-            Coupling analysis.
+            Specifies the host machine on which the coupling service is running (to which the
+            co-simulation participant/solver must connect) in a System Coupling analysis.
 
         portnum : str
-            Specifies the port on the host machine upon which the coupling service is
-            listening for connections from co-simulation participants in a System
-            Coupling analysis.
+            Specifies the port on the host machine upon which the coupling service is listening for
+            connections from co-simulation participants in a System Coupling analysis.
 
         solutionname : str
-            Specifies the unique name used by the co-simulation participant to identify
-            itself to the coupling service in a System Coupling analysis.
+            Specifies the unique name used by the co-simulation participant to identify itself to
+            the coupling service in a System Coupling analysis.
 
         Notes
         -----
 
         .. _SCCONNECT_notes:
 
-        Use this command to specify System Coupling connection parameters. Alternatively,
-        you can specify System Coupling connection parameters using command line options
-        (see `Starting a Mechanical APDL Session from the Command Level in the Operations
-        Guide
+        Use this command to specify System Coupling connection parameters. Alternatively, you can
+        specify System Coupling connection parameters using command line options (see `Starting a
+        Mechanical APDL Session from the Command Level in the Operations Guide
         <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_ope/Hlp_G_OPE3_1.html>`_).
-        For information on System Coupling, see `System Coupling in the Mechanical User's
-        Guide
+        For information on System Coupling, see `System Coupling in the Mechanical User's Guide
         <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/wb_sim/ds_systemcoup.html>`_.
         """
         command = f"SCCONNECT,{hostname},{portnum},{solutionname}"

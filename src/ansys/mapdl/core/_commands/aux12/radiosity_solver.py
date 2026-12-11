@@ -119,8 +119,8 @@ class RadiositySolver(CommandsBase):
 
             * ``WON`` - Write view factors to the output file (default).
 
-            * ``WOFF`` - Do not write view factors to the output file. This is useful
-              for reducing the size of the output file.
+            * ``WOFF`` - Do not write view factors to the output file. This is useful for reducing
+              the size of the output file.
 
         Notes
         -----

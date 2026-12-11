@@ -276,15 +276,18 @@ class Database(CommandsBase):
             UNBLOCKED
             Unblocked format.
 
+        key : str
+            Format key required for `Multistage
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_mstag/ans_mstag_intro.html>`_
+            workflow in Workbench.
+
+            * ``DUPL`` - Ensures the correct numbering offsets are applied when writing a ``.cdb``
+              file for automatic sector mesh duplication.
+
         Returns
         -------
         str
             Mapdl command output.
-
-        key : str
-            Option-specific command argument. Refer to the `CDWRITE command documentation
-            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_CDWRITE.html>`_
-            for details.
 
         Notes
         -----
