@@ -136,11 +136,12 @@ class LoadStepOptions(CommandsBase):
         dtmin: str = "",
         dtmax: str = "",
         carry: str = "",
+        forcekey: str = "",
         **kwargs,
     ):
         r"""Specifies the time step sizes to be used for the current load step.
 
-        Mechanical APDL Command: `DELTIM <https://ansyshelp.ansys.com/Views/Secured/corp/v232/en//ans_cmd/Hlp_C_DELTIM.html>`_
+        Mechanical APDL Command: `DELTIM <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_DELTIM.html>`_
 
         Parameters
         ----------
@@ -171,6 +172,18 @@ class LoadStepOptions(CommandsBase):
 
             The program automatically determines the default based on the physics of the model.
 
+        forcekey : str
+            Force the time increments at the beginning and end of a load step to adhere to
+            user-defined time increments. This option is valid when automatic time incrementation is
+            activated (:ref:`autots`,ON).
+
+            * ``OFF`` - (Default.) Can adjust the beginning and end of load step time increment.
+
+            * ``FORCE`` - Strictly adhere to user-specified time incrementation until the last
+              substep of the load step. At this point, the remaining time specified for the load
+              step is used as the time increment (even if it is smaller than the minimum time
+              increment).
+
         Notes
         -----
 
@@ -195,7 +208,7 @@ class LoadStepOptions(CommandsBase):
 
         This command is also valid in PREP7.
         """
-        command = f"DELTIM,{dtime},{dtmin},{dtmax},{carry}"
+        command = f"DELTIM,{dtime},{dtmin},{dtmax},{carry},{forcekey}"
         return self.run(command, **kwargs)
 
     def expsol(
