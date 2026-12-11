@@ -105,7 +105,7 @@ class MeshGrpc:
     def _surf(self):
         """External surface"""
         if self._surf_cache is None:
-            self._surf_cache = self._grid.extract_surface()
+            self._surf_cache = self._grid.linear_copy().extract_surface()
         return self._surf_cache
 
     @property
@@ -765,7 +765,7 @@ class MeshGrpc:
     def _grid(self):
         if self._grid_cache is None:
             self._update_cache()
-            self._grid_cache = self._parse_vtk(force_linear=True)
+            self._grid_cache = self._parse_vtk(force_linear=False)
         return self._grid_cache
 
     @_grid.setter

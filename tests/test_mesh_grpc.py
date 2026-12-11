@@ -264,6 +264,22 @@ def test_save(mapdl, cube_geom_and_mesh):
         os.remove(fname)
 
 
+@requires("pyvista")
+def test_grid_keeps_quadratic_tetrahedra(mapdl, cleared):
+    mapdl.prep7()
+    mapdl.et(1, 187)
+    mapdl.block(0, 1, 0, 1, 0, 1)
+    mapdl.esize(0.5)
+    mapdl.vmesh("ALL")
+
+    grid = mapdl.mesh.grid
+
+    assert set(grid.celltypes) == {pv.CellType.QUADRATIC_TETRA}
+    assert grid.n_points == mapdl.mesh.n_node
+    assert grid.cell_data["ansys_secnum"].tolist() == [1] * grid.n_cells
+    assert mapdl.mesh._surf.is_all_triangles
+
+
 def test_key_option(mapdl, contact_geom_and_mesh):
     assert mapdl.mesh.key_option is not None
     assert isinstance(mapdl.mesh.key_option, dict)
