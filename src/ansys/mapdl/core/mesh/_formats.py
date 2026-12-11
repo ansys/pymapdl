@@ -87,13 +87,13 @@ def _is_mask(arr: NDArray[Any]) -> bool:
     )
 
 
-def _require_meshio(suffix: str) -> Any:
+def _require_meshio(suffix: str, action: str = "Exporting") -> Any:
     """Import ``meshio`` or raise an ``ImportError`` naming the ``suffix`` that needs it."""
     try:
         import meshio
     except ImportError as err:
         raise ImportError(
-            f"Exporting '{suffix}' meshes requires the optional 'meshio' package. "
+            f"{action} '{suffix}' meshes requires the optional 'meshio' package. "
             "Install it with `pip install meshio`."
         ) from err
     return meshio
