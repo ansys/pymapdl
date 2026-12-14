@@ -38,6 +38,21 @@ from ansys.mapdl.core.mapdl_core import _MapdlCore
 from . import _ExtendedMixinBase
 
 
+def _reject_single_quote(path: str | pathlib.PurePath) -> str:
+    """Return ``path`` as a string, refusing single quotes that MAPDL cannot read."""
+    path = str(path)
+    if "'" in path:
+        raise ValueError(
+            f"MAPDL cannot read the path '{path}' because it contains a single quote."
+        )
+    return path
+
+
+def _quote_path(path: str | pathlib.PurePath) -> str:
+    """Quote a path so MAPDL keeps its spaces, which it strips from unquoted fields."""
+    return f"'{_reject_single_quote(path)}'"
+
+
 class _ExtendedFileCommandsMixin(_ExtendedMixinBase):
     """Static responsibility mixin for the extended MAPDL facade."""
 
@@ -49,7 +64,9 @@ class _ExtendedFileCommandsMixin(_ExtendedMixinBase):
         file_, ext_, path_ = self._decompose_fname(fname)
 
         if self._local:
-            return getattr(super(), "file")(fname=path_ / file_, ext=ext_, **kwargs)
+            return getattr(super(), "file")(
+                fname=_quote_path(path_ / file_), ext=ext_, **kwargs
+            )
         else:
             return getattr(super(), "file")(fname=file_, ext=ext_, **kwargs)
 
@@ -220,12 +237,24 @@ class _ExtendedFileCommandsMixin(_ExtendedMixinBase):
         fname = self._get_file_name(fname, ext, "mp")
         fname = self._get_file_path(fname, kwargs.get("progress_bar", False))
         file_, ext_, path_ = self._decompose_fname(fname)
+        if self._local:
+            _reject_single_quote(fname)
         with self.non_interactive:
             # Use not interactive to avoid gRPC issues. See #975
-            if self._local:
+            if self._local and " " not in str(path_ / file_):
                 # If local, we can use the full path
                 super().mpread(fname=path_ / file_, ext=ext_, lib=lib, **kwargs)
             else:
+                if self._local:
+                    # MPREAD re-reads the file through an internal /INPUT that
+                    # strips spaces even from quoted paths, so read a copy with
+                    # a space-free name from the MAPDL working directory.
+                    file_ = file_.replace(" ", "_")
+                    dst = pathlib.Path(self.directory) / (
+                        f"{file_}.{ext_}" if ext_ else file_
+                    )
+                    if pathlib.Path(fname).resolve() != dst.resolve():
+                        shutil.copy(fname, dst)
                 super().mpread(fname=file_, ext=ext_, lib=lib, **kwargs)
 
         return self.last_response
@@ -291,7 +320,12 @@ class _ExtendedFileCommandsMixin(_ExtendedMixinBase):
             fname_ = self._get_file_name(fname=file_, ext=ext_)
 
         # generate the log and download if necessary
-        output = super().lgwrite(fname=fname_, ext="", kedit=kedit, **kwargs)
+        output = super().lgwrite(
+            fname=_quote_path(fname_) if self.is_local else fname_,
+            ext="",
+            kedit=kedit,
+            **kwargs,
+        )
 
         # Let's download the file to the location
         if self.is_local:
