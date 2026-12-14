@@ -22,6 +22,7 @@
 
 import os
 from pathlib import Path
+import threading
 import time
 from unittest.mock import MagicMock, patch
 
@@ -294,6 +295,78 @@ class TestMapdlPool:
         # Let's wait for the pool to heal before continuing
         pool.wait_for_ready(5)
         assert len(pool) == pool_sz
+
+    def test_map_close_when_finished_logs_exit_error(self, fake_pool):
+        pool = fake_pool
+        for instance in pool:
+            instance.exit = MagicMock(side_effect=RuntimeError("exit failed"))
+
+        with patch("ansys.mapdl.core.pool.LOG") as mock_log:
+            pool.map(
+                lambda mapdl, x: x,
+                [1, 2],
+                close_when_finished=True,
+                progress_bar=False,
+            )
+
+        messages = [call.args[0] for call in mock_log.error.call_args_list]
+        assert any("exit failed" in message for message in messages)
+
+    def test_exit_during_respawn_does_not_orphan_instance(self, fake_pool):
+        pool = fake_pool
+        launch_started = threading.Event()
+        release_launch = threading.Event()
+        launched = []
+
+        def slow_launch_mapdl(*args, **kwargs):
+            launch_started.set()
+            release_launch.wait(5)
+            instance = fake_launch_mapdl(*args, **kwargs)
+            launched.append(instance)
+            return instance
+
+        with patch("ansys.mapdl.core.pool.launch_mapdl", slow_launch_mapdl):
+            pool[0].exit()
+            assert launch_started.wait(5)
+
+            pool.exit(block=True)
+            release_launch.set()
+
+            timeout = time.time() + 5
+            while not (launched and launched[0].exited):
+                time.sleep(0.01)
+                if time.time() > timeout:
+                    break
+
+        assert launched and launched[0].exited
+
+    def test_exit_between_active_check_and_store_does_not_orphan(self, fake_pool):
+        pool = fake_pool
+        launched = []
+
+        def recording_launch_mapdl(*args, **kwargs):
+            instance = fake_launch_mapdl(*args, **kwargs)
+            launched.append(instance)
+            return instance
+
+        class ExitBeforeStore(list):
+            def __setitem__(self, index, value):
+                if launched and value is launched[0] and pool._active:
+                    pool.exit(block=True)
+                super().__setitem__(index, value)
+
+        pool._instances = ExitBeforeStore(pool._instances)
+
+        with patch("ansys.mapdl.core.pool.launch_mapdl", recording_launch_mapdl):
+            pool[0].exit()
+
+            timeout = time.time() + 5
+            while not (launched and launched[0].exited):
+                time.sleep(0.01)
+                if time.time() > timeout:
+                    break
+
+        assert launched and launched[0].exited
 
     @skip_if_ignore_pool
     @requires("local")
