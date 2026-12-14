@@ -71,6 +71,7 @@
    Mapdl.platform
    Mapdl.print_com
    Mapdl.process_is_alive
+   Mapdl.progress
    Mapdl.remove_file_handler
    Mapdl.remove_temp_dir_on_exit
    Mapdl.result
