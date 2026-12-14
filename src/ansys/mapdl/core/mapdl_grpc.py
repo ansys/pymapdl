@@ -50,9 +50,10 @@ from typing import (
 )
 from warnings import warn
 
+from numpy.typing import NDArray
+
 import grpc
 import numpy as np
-from numpy.typing import NDArray
 
 MSG_IMPORT = """There was a problem importing the ANSYS MAPDL API module `ansys-api-mapdl`.
 Please make sure you have the latest updated version using:
@@ -653,6 +654,7 @@ class MapdlGrpc(
 
         >>> mapdl.run('/PREP7', verbose=True)
         """
+        self._command_count += 1
         if mute is None:
             mute = self._mute
 
@@ -1267,6 +1269,7 @@ class MapdlGrpc(
         # orig_cmd="/INP",
         # write_to_log=True,
 
+        self._command_count += 1
         msg_compat = "\nThe 'mapdl.input' method API changed in v0.65. Please check the documentation for information about the new arguments."
 
         progress = not verbose and self._progress_for_call()
