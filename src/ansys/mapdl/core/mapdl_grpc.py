@@ -1928,6 +1928,7 @@ class MapdlGrpc(MapdlBase):
 
         >>> mapdl.run('/PREP7', verbose=True)
         """
+        self._command_count += 1
         if mute is None:
             mute = self._mute
 
@@ -3397,6 +3398,7 @@ class MapdlGrpc(MapdlBase):
         # orig_cmd="/INP",
         # write_to_log=True,
 
+        self._command_count += 1
         msg_compat = "\nThe 'mapdl.input' method API changed in v0.65. Please check the documentation for information about the new arguments."
 
         if log:
