@@ -719,6 +719,7 @@ class TestDPFResult:
     def test_mode(self, result):
         assert result.mode == "MAPDL", "DPFResult mode is not set to 'MAPDL'."
 
+    @requires("local")
     def test_model_follows_new_result_file(self, mapdl, cleared):
         """The cached DPF model is rebuilt when MAPDL writes to another RST file."""
         from ansys.mapdl.core.reader import DPFResult
@@ -757,6 +758,7 @@ class TestDPFResult:
         finally:
             mapdl.jobname = previous_jobname
 
+    @requires("local")
     def test_model_access_without_mapdl_command_is_free(self, mapdl, result):
         result.model
         with (
@@ -769,6 +771,7 @@ class TestDPFResult:
         assert run.call_count == 0
         assert get.call_count == 0
 
+    @requires("local")
     def test_model_kept_until_new_jobname_is_solved(self, mapdl, cleared):
         from ansys.mapdl.core.reader import DPFResult
 
@@ -806,6 +809,7 @@ class TestDPFResult:
         finally:
             mapdl.jobname = previous_jobname
 
+    @requires("local")
     def test_model_access_keeps_solution_session(self, mapdl, cleared):
         from ansys.mapdl.core.reader import DPFResult
 
