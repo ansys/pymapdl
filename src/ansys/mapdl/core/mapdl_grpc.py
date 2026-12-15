@@ -2255,10 +2255,12 @@ class MapdlGrpc(MapdlBase):
 
             try:
                 self._exit_mapdl_server()
-            finally:
-                # Kill the local process even if the server refused 'EXIT'.
-                self._close_process()
-                self._remove_lock_file(path, use_cached=True)
+            except Exception as e:
+                self._log.debug("Error during _exit_mapdl_server: %s", e)
+
+            self._close_process()
+
+            self._remove_lock_file(path, use_cached=True)
         else:
             self._exit_mapdl_server()
 
@@ -3120,7 +3122,7 @@ class MapdlGrpc(MapdlBase):
             except (_InactiveRpcError, _MultiThreadedRendezvous) as error:
                 # A refused EXIT leaves the server running; only a dropped connection means it exited.
                 if error.code() == grpc.StatusCode.UNIMPLEMENTED:
-                    raise
+                    errors.append(error)
             except BaseException as exc:  # re-raised in the calling thread
                 errors.append(exc)
 

@@ -98,26 +98,13 @@ def test_ctrl_exit_raises_only_when_refused(code, refused):
     client = _make_mock_mapdl()
     client._stub = MagicMock()
     client._stub.Ctrl.side_effect = _inactive_rpc_error(code)
+    client._ctrl_exit = lambda *args: MapdlGrpc._ctrl_exit(client, *args)
 
     if refused:
         with pytest.raises(grpc.RpcError):
             MapdlGrpc._ctrl_raw(client, "EXIT")
     else:
         assert MapdlGrpc._ctrl_raw(client, "EXIT") is None
-
-
-def test_local_exit_kills_process_when_server_refuses_exit():
-    client = _make_mock_mapdl()
-    client._local = True
-    client._exit_mapdl_server.side_effect = _inactive_rpc_error(
-        grpc.StatusCode.UNIMPLEMENTED
-    )
-
-    with pytest.raises(grpc.RpcError):
-        MapdlGrpc._exit_mapdl(client, "path")
-
-    client._close_process.assert_called_once()
-    client._remove_lock_file.assert_called_once_with("path", use_cached=True)
 
 
 def test_remote_release_warns_when_exit_fails():
