@@ -128,6 +128,7 @@ def _assert_close(reduced, full, rtol=1e-3):
     np.testing.assert_allclose(reduced[:N_MODES], full[:N_MODES], rtol=rtol)
 
 
+@requires("scipy")
 def test_reduced_frequencies_match_full_model(mapdl, restore_session, tmp_path):
     f_full = _full_modal(mapdl)
     jobname = mapdl.jobname
@@ -149,6 +150,7 @@ def test_reduced_frequencies_match_full_model(mapdl, restore_session, tmp_path):
     _assert_close(solution.frequencies, f_full)
 
 
+@requires("scipy")
 def test_component_reused_in_two_assemblies(mapdl, restore_session, tmp_path):
     f_short = _full_modal(mapdl, a_len=0.3)
     f_long = _full_modal(mapdl, a_len=0.7)
@@ -163,6 +165,7 @@ def test_component_reused_in_two_assemblies(mapdl, restore_session, tmp_path):
     _assert_close(long.frequencies, f_long)
 
 
+@requires("scipy")
 def test_same_name_generations_keep_their_own_files(mapdl, restore_session, tmp_path):
     f_full = _full_modal(mapdl)
     first = _generate_partb(mapdl, tmp_path / "first")
@@ -175,6 +178,7 @@ def test_same_name_generations_keep_their_own_files(mapdl, restore_session, tmp_
     _assert_close(solution.frequencies, f_full)
 
 
+@requires("scipy")
 def test_solve_modal_twice_on_same_model_raises(mapdl, restore_session, tmp_path):
     _full_modal(mapdl)
     part = _generate_partb(mapdl, tmp_path)
@@ -220,6 +224,7 @@ def test_master_node_clash_raises_before_se(mapdl, restore_session, tmp_path):
     assert mapdl.get_value("NODE", clash, "LOC", "X") == 5.0
 
 
+@requires("scipy")
 def test_expanded_component_matches_full_model(mapdl, restore_session, tmp_path):
     _full_modal(mapdl)
     nodes_full, shape_full, seqv_full = _mode1_on_partb_interior(mapdl)
@@ -384,6 +389,7 @@ def test_generate_component_empty_interface_keeps_constraints(tmp_path):
     assert mock.jobname == "file"
 
 
+@requires("scipy")
 @pytest.mark.parametrize("is_local", [False, True])
 def test_solve_modal_always_uploads_sub(tmp_path, is_local):
     mock = MagicMock()

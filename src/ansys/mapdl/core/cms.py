@@ -50,7 +50,6 @@ import re
 from typing import TYPE_CHECKING, Sequence
 
 import numpy as np
-from scipy.spatial import cKDTree
 
 if TYPE_CHECKING:  # pragma: no cover
     from ansys.mapdl.core.mapdl import MapdlBase
@@ -168,6 +167,8 @@ def _check_masters(
 
 
 def _coincident_nodes(points: dict[int, list[float]], masters: set[int]) -> list[int]:
+    from scipy.spatial import cKDTree
+
     numbers = list(points)
     tree = cKDTree(np.array([points[n] for n in numbers]).reshape(-1, 3))
     coupled: set[int] = set()
