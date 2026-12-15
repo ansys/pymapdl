@@ -23,6 +23,7 @@
 
 """The execution MAPDL core responsibility mixin."""
 
+from contextlib import contextmanager
 from functools import wraps
 import os
 import re
@@ -31,10 +32,11 @@ import re
 # the input is controlled by the library. Excluding bandit check.
 import tempfile
 import time
-from typing import TYPE_CHECKING, Iterable, Optional
+from typing import TYPE_CHECKING, Iterable, Iterator, Optional
 from warnings import warn
 
 from ansys.mapdl.core import _HAS_DPF
+from ansys.mapdl.core._progress import VERBOSE_AND_PROGRESS
 from ansys.mapdl.core.commands import (
     CMD_BC_LISTING,
     CMD_LISTING,
@@ -143,6 +145,56 @@ class _CoreExecutionMixin(_CoreMixinBase):
     """Static responsibility mixin for the MAPDL core facade."""
 
     _blocked_commands: frozenset[str] = frozenset()
+    _progress: bool = False
+    _progress_call: Optional[bool] = None
+
+    @property
+    def progress(self) -> bool:
+        """Show the status of long commands while they run.
+
+        When ``True``, a command still running after 2 seconds shows its
+        name and the elapsed time on standard error. The default is
+        ``False``, which prints nothing. Only gRPC sessions show the status;
+        console and in-process sessions ignore this setting.
+
+        A single call can override this setting with the ``progress``
+        keyword argument, for example ``mapdl.solve(progress=True)``.
+
+        Returns
+        -------
+        bool
+            Whether long commands show their status.
+
+        Examples
+        --------
+        Show the status of every long command in this session.
+
+        >>> mapdl.progress = True
+        >>> mapdl.solve()
+        SOLVE: running [00:12]
+        """
+        return self._progress
+
+    @progress.setter
+    def progress(self, value: bool) -> None:
+        self._progress = bool(value)
+
+    @contextmanager
+    def _progress_scope(self, progress: Optional[bool]) -> Iterator[None]:
+        """Apply a per-call ``progress`` value, if any, for the duration of the block."""
+        previous = self._progress_call
+        if progress is not None:
+            self._progress_call = progress
+        try:
+            yield
+        finally:
+            self._progress_call = previous
+
+    def _progress_for_call(self) -> bool:
+        """Return whether the command being run shows its status."""
+        if self._progress_call is not None:
+            return self._progress_call
+        return self._progress
 
     @property
     def blocked_commands(self) -> frozenset[str]:
@@ -391,7 +443,7 @@ class _CoreExecutionMixin(_CoreMixinBase):
         )
         return self.input_strings(commands=commands)
 
-    def input_strings(self, commands) -> str:
+    def input_strings(self, commands, *, progress: Optional[bool] = None) -> str:
         """
         Run several commands as a single block.
 
@@ -402,6 +454,11 @@ class _CoreExecutionMixin(_CoreMixinBase):
         commands : str or list of str
             Commands separated by new lines, or a list of commands strings.
             See example.
+
+        progress : bool, optional
+            Show the status of the block on standard error while it runs,
+            overriding :attr:`Mapdl.progress <ansys.mapdl.core.Mapdl.progress>`
+            for this call.
 
         Returns
         -------
@@ -449,7 +506,8 @@ class _CoreExecutionMixin(_CoreMixinBase):
         if self._store_commands:
             return None
         else:
-            self._flush_stored()
+            with self._progress_scope(progress):
+                self._flush_stored()
             return self._response
 
     def run(
@@ -488,10 +546,24 @@ class _CoreExecutionMixin(_CoreMixinBase):
               Prints the command to the screen before running it.
               Defaults to ``False``.
 
+            progress : :class:`bool`
+              Shows the status of the command on standard error while it
+              runs, overriding :attr:`Mapdl.progress
+              <ansys.mapdl.core.Mapdl.progress>` for this call. Cannot be
+              combined with ``verbose``. Ignored inside
+              :attr:`non_interactive <ansys.mapdl.core.Mapdl.non_interactive>`,
+              where the command only runs when the block exits.
+
         Returns
         -------
         str
             Command output from MAPDL.
+
+        Raises
+        ------
+        ValueError
+            If ``verbose`` and ``progress`` are both ``True``, if the command
+            spans several lines, or if it is longer than 639 characters.
 
         Notes
         -----
@@ -534,7 +606,10 @@ class _CoreExecutionMixin(_CoreMixinBase):
             # Console probably do not have this limitation, but I'm not certain.
             raise ValueError("Maximum command length must be less than 640 characters")
 
+        progress = kwargs.pop("progress", None)
         verbose, savefig, avoid_non_interactive = self._pop_run_kwargs(kwargs)
+        if verbose and progress:
+            raise ValueError(VERBOSE_AND_PROGRESS)
 
         # Early exit if on non-interactive.
         if self._store_commands and not avoid_non_interactive:
@@ -566,7 +641,8 @@ class _CoreExecutionMixin(_CoreMixinBase):
 
         short_cmd = parse_to_short_cmd(command)
         self._log.debug(f"Running (verbose: {verbose}, mute={mute}): '{command}'")
-        text = self._run(command, verbose=verbose, mute=mute)
+        with self._progress_scope(progress):
+            text = self._run(command, verbose=verbose, mute=mute)
 
         self._after_run(command)
 

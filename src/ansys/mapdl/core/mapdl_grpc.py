@@ -22,7 +22,7 @@
 
 """A gRPC specific class and methods for the MAPDL gRPC client"""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import fnmatch
 from functools import wraps
 import glob
@@ -77,6 +77,7 @@ except ImportError:  # pragma: no cover
     raise ImportError(MSG_IMPORT)
 
 from ansys.mapdl.core import _HAS_TQDM, __version__
+from ansys.mapdl.core._progress import VERBOSE_AND_PROGRESS, CommandMonitor
 from ansys.mapdl.core.common_grpc import DEFAULT_FILE_CHUNK_SIZE, parse_chunks
 from ansys.mapdl.core.constants import (
     ANSYS_VALUE_TYPE,
@@ -1962,8 +1963,11 @@ class MapdlGrpc(MapdlBase):
         try:
             if verbose:
                 response = self._send_command_stream(cmd, True)
-            else:
+            elif not self._progress_for_call():
                 response = self._send_command(cmd, mute=mute)
+            else:
+                with CommandMonitor(cmd):
+                    response = self._send_command(cmd, mute=mute)
         finally:
             # '_busy' must be cleared even when the command raises, otherwise
             # 'is_alive' short-circuits on it forever and the liveness guard
@@ -3242,6 +3246,7 @@ class MapdlGrpc(MapdlBase):
         chunk_size=512,
         orig_cmd="/INP",
         write_to_log=True,
+        progress=None,
         **kwargs,
     ):
         """Stream a local input file to a remote mapdl instance.
@@ -3306,10 +3311,22 @@ class MapdlGrpc(MapdlBase):
             to run something different than ``/INPUT``, for example
             ``CDREAD``.
 
+        progress : bool, optional
+            Show the status of the input file on standard error while it
+            runs, overriding :attr:`Mapdl.progress
+            <ansys.mapdl.core.Mapdl.progress>` for this call. If the file
+            still runs after 2 seconds, its name and the elapsed time are
+            shown. Cannot be combined with ``verbose``.
+
         Returns
         -------
         str
             Response from MAPDL.
+
+        Raises
+        ------
+        ValueError
+            If ``verbose`` and ``progress`` are both ``True``.
 
         Notes
         -----
@@ -3335,6 +3352,10 @@ class MapdlGrpc(MapdlBase):
 
         >>> output = mapdl.input('ds.dat', verbose=True)
 
+        Show the name and elapsed time of the file on standard error instead.
+
+        >>> output = mapdl.input('ds.dat', progress=True)
+
         Use the default APDL ``/INPUT`` command:
 
         >>> with open('myinput.inp','w').write("/finish\\n/prep7\\n/com, my commands")
@@ -3354,20 +3375,23 @@ class MapdlGrpc(MapdlBase):
         >>> mapdl_grpc.DEFAULT_TIME_STEP_STREAM=100 # in milliseconds
         """
         self._check_blocked_commands(orig_cmd)
-        return self._stream_input(
-            fname,
-            ext,
-            dir_,
-            line,
-            log,
-            verbose=verbose,
-            progress_bar=progress_bar,
-            time_step_stream=time_step_stream,
-            chunk_size=chunk_size,
-            orig_cmd=orig_cmd,
-            write_to_log=write_to_log,
-            **kwargs,
-        )
+        if verbose and progress:
+            raise ValueError(VERBOSE_AND_PROGRESS)
+        with self._progress_scope(progress):
+            return self._stream_input(
+                fname,
+                ext,
+                dir_,
+                line,
+                log,
+                verbose=verbose,
+                progress_bar=progress_bar,
+                time_step_stream=time_step_stream,
+                chunk_size=chunk_size,
+                orig_cmd=orig_cmd,
+                write_to_log=write_to_log,
+                **kwargs,
+            )
 
     @protect_grpc
     def _stream_input(
@@ -3384,6 +3408,7 @@ class MapdlGrpc(MapdlBase):
         chunk_size=512,
         orig_cmd="/INP",
         write_to_log=True,
+        progress_label=None,
         **kwargs,
     ):
         # Checking compatibility
@@ -3398,6 +3423,8 @@ class MapdlGrpc(MapdlBase):
         # write_to_log=True,
 
         msg_compat = "\nThe 'mapdl.input' method API changed in v0.65. Please check the documentation for information about the new arguments."
+
+        progress = not verbose and self._progress_for_call()
 
         if log:
             raise ValueError(
@@ -3572,8 +3599,10 @@ class MapdlGrpc(MapdlBase):
         # even though we don't care about the output, we still
         # need to check.  otherwise, since inputfile is
         # non-blocking, we could corrupt the service
-        chunks = self._stub.InputFileS(request, metadata=metadata)
-        _ = [chunk.cmdout for chunk in chunks]  # unstable
+        label = progress_label or f"{orig_cmd} {os.path.basename(filename)}"
+        with CommandMonitor(label) if progress else nullcontext():
+            chunks = self._stub.InputFileS(request, metadata=metadata)
+            _ = [chunk.cmdout for chunk in chunks]  # unstable
 
         # all output (unless redirected) has been written to a temp output
         if self._local:
@@ -3651,6 +3680,10 @@ class MapdlGrpc(MapdlBase):
         self._log.debug("Flushing stored commands")
 
         commands = "\n".join(self._stored_commands)
+        if len(self._stored_commands) == 1:
+            progress_label = self._stored_commands[0]
+        else:
+            progress_label = f"non_interactive ({len(self._stored_commands)} commands)"
         if self._apdl_log:
             self._apdl_log.write(commands + "\n")
 
@@ -3682,6 +3715,7 @@ class MapdlGrpc(MapdlBase):
             verbose=False,
             chunk_size=DEFAULT_CHUNKSIZE,
             progress_bar=False,
+            progress_label=progress_label,
         )
         # skip the first line as it simply states that it's reading an input file
         self._response = out[out.find("LINE=       0") + 13 :]
