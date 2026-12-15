@@ -68,6 +68,7 @@ class TestCommandMonitor:
 
         assert stream.getvalue() == ""
 
+    @requires("tqdm")
     def test_shows_command_name_and_elapsed_time(self):
         stream = io.StringIO()
         with CommandMonitor("VMESH,ALL", stream=stream, **FAST):
@@ -97,6 +98,7 @@ class TestCommandMonitor:
         assert captured.out == ""
         assert "VMESH,ALL" in captured.err
 
+    @requires("tqdm")
     def test_elapsed_time_counts_from_the_start_of_the_command(self):
         """The line appears after the delay but still shows the full elapsed time."""
         stream = io.StringIO()
