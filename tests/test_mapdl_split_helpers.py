@@ -721,7 +721,7 @@ def test_lgwrite_removes_grpc_out_redirects(tmp_path, line, removed):
 
     class Base:
         def lgwrite(self, fname="", ext="", kedit="", **kwargs):
-            Path(fname).write_text(f"{line}\nN,1,0,0,0\n")
+            Path(fname.strip("'")).write_text(f"{line}\nN,1,0,0,0\n")
 
     class Client(_ExtendedFileCommandsMixin, Base):
         is_local = True
