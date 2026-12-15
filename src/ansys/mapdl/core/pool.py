@@ -613,10 +613,11 @@ class MapdlPool:
                     try:
                         self._exiting_i += 1
                         instance.exit()
-                    except Exception:
+                    except Exception as e:
                         LOG.error(
                             f"Failed to close instance due to:\n{e}", exc_info=True
                         )
+                    finally:
                         self._exiting_i -= 1
 
             else:
@@ -1106,7 +1107,7 @@ class MapdlPool:
         if not run_location:
             run_location = create_temp_dir(self._root_dir, name=name)
 
-        self._instances[index] = launch_mapdl(
+        mapdl = launch_mapdl(
             exec_file=exec_file,
             run_location=run_location,
             port=port,
@@ -1116,6 +1117,13 @@ class MapdlPool:
             on_pool=True,
             **self._spawn_kwargs,
         )
+
+        # Store before checking: an exit() racing with this spawn then either
+        # sees the instance or leaves ``_active`` False for the check below.
+        self._instances[index] = mapdl
+        if not self._active:
+            mapdl.exit()
+            return
 
         # Waiting for the instance being fully initialized.
         # This is introduce to mitigate #2173
