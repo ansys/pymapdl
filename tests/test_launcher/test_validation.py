@@ -378,37 +378,25 @@ class TestValidationEdgeCases:
 class TestValidatePortAvailability:
     """Tests for the busy-port check in validate_config."""
 
-    def _validate_with_port_status(self, override, used_by_mapdl):
+    @pytest.mark.parametrize("override", [True, False])
+    @pytest.mark.parametrize(
+        "used_by_mapdl,expected",
+        [(True, "another MAPDL instance"), (False, "another process")],
+    )
+    def test_busy_port_is_an_error(self, tmp_path, override, used_by_mapdl, expected):
         from ansys.mapdl.core.launcher.models import PortStatus
 
-        config = _create_test_config(override=override)
+        config = _create_test_config(run_location=str(tmp_path), override=override)
         status = PortStatus(port=50052, available=False, used_by_mapdl=used_by_mapdl)
-        with (
-            patch(
-                "ansys.mapdl.core.launcher.network.check_port_status",
-                return_value=status,
-            ),
-            patch("os.path.isfile", return_value=False),
+        with patch(
+            "ansys.mapdl.core.launcher.network.check_port_status",
+            return_value=status,
         ):
-            return validate_config(config)
-
-    @pytest.mark.parametrize("override", [True, False])
-    def test_port_used_by_mapdl_is_an_error(self, override):
-        result = self._validate_with_port_status(override, used_by_mapdl=True)
+            result = validate_config(config)
 
         assert not result.valid
         assert any(
-            "Port 50052 is already in use by another MAPDL instance" in error
-            for error in result.errors
-        )
-
-    @pytest.mark.parametrize("override", [True, False])
-    def test_port_used_by_other_process_is_an_error(self, override):
-        result = self._validate_with_port_status(override, used_by_mapdl=False)
-
-        assert not result.valid
-        assert any(
-            "Port 50052 is already in use by another process" in error
+            f"Port 50052 is already in use by {expected}" in error
             for error in result.errors
         )
 
