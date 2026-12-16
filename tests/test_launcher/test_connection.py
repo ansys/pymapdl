@@ -22,6 +22,7 @@
 
 """Unit tests for launcher.connection module."""
 
+import subprocess
 import threading
 import time
 from typing import Any
@@ -30,7 +31,7 @@ from unittest.mock import Mock, patch
 import psutil
 import pytest
 
-from ansys.mapdl.core.errors import MapdlDidNotStart
+from ansys.mapdl.core.errors import MapdlConnectionError, MapdlDidNotStart
 from ansys.mapdl.core.launcher import LaunchConfig, LaunchMode
 from ansys.mapdl.core.launcher.connection import (
     close_all_local_instances,
@@ -577,6 +578,48 @@ class TestMultiConnectMonitoring:
             elapsed = time.time() - start
 
         assert elapsed < 4, f"Expected fast failure, took {elapsed:.1f}s"
+
+    @staticmethod
+    def _with_launched_process(exit_code):
+        m = make_mock_mapdl(local=True, path=None)
+        m._mapdl_process = Mock(spec=subprocess.Popen, pid=4242)
+        m._mapdl_process.poll.return_value = exit_code
+        m._connect = Mock(
+            side_effect=lambda timeout, stop_event: stop_event.wait(timeout) and False
+        )
+        return m
+
+    def test_launched_process_death_stops_connecting(self):
+        m = self._with_launched_process(exit_code=1)
+
+        start = time.time()
+        with (
+            patch.object(m, "_find_live_mapdl_processes") as scan,
+            pytest.raises(MapdlConnectionError, match="died.*4242.*exit code 1"),
+        ):
+            m._multi_connect(n_attempts=5, timeout=60)
+
+        assert time.time() - start < 3
+        assert m._connect.call_count <= 1
+        scan.assert_not_called()
+
+    def test_live_launched_process_keeps_retrying(self):
+        m = self._with_launched_process(exit_code=None)
+        m._connect = Mock(return_value=False)
+
+        with pytest.raises(MapdlConnectionError, match="seems to be alive"):
+            m._multi_connect(n_attempts=3, timeout=3)
+
+        assert m._connect.call_count == 3
+
+    def test_without_process_handle_keeps_retrying(self):
+        m = make_mock_mapdl(local=True, process=None)
+        m._connect = Mock(return_value=False)
+
+        with pytest.raises(MapdlConnectionError, match="has died\\."):
+            m._multi_connect(n_attempts=3, timeout=3)
+
+        assert m._connect.call_count == 3
 
     def test_thread_cleaned_up_after_successful_connect(self):
         """Monitoring thread is joined (cleaned up) after a successful connection."""

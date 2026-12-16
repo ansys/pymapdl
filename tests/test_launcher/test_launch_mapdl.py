@@ -23,7 +23,9 @@
 """Unit tests for launch_mapdl function in launcher.__init__ module."""
 
 import os
+import socket
 import sys
+import time
 from unittest.mock import Mock, patch
 
 import pytest
@@ -631,6 +633,25 @@ class TestClientCreationFailure:
             launch_mapdl(exec_file="/path/to/mapdl", launch_on_hpc=True)
 
         assert exc_info.value.__cause__ is original
+
+    def test_real_client_stops_waiting_when_process_dies(self, tmp_path):
+        from ansys.mapdl.core.launcher.connection import create_grpc_client
+
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        script = (
+            "import sys, time; open('file.err', 'w').close(); "
+            "open('.__tmp__.out', 'w').write(' *** ERROR - ANSYS license not available.'); "
+            "time.sleep(1); sys.exit(7)"
+        )
+
+        start = time.time()
+        error = self._launch(tmp_path, script, create_grpc_client, port=port)
+
+        assert time.time() - start < 15
+        assert type(error.__cause__) is NotAvailableLicenses
+        assert "exit code 7" in str(error)
 
 
 # ============================================================================
