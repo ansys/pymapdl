@@ -29,7 +29,11 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from ansys.mapdl.core.errors import MapdlDidNotStart
+from ansys.mapdl.core.errors import (
+    IncorrectMPIConfigurationError,
+    MapdlDidNotStart,
+    NotAvailableLicenses,
+)
 from ansys.mapdl.core.launcher import (
     ConfigurationError,
     LaunchError,
@@ -539,7 +543,7 @@ class TestStartupFailure:
 
         assert isinstance(error, MapdlDidNotStart)
         assert isinstance(error, RuntimeError)
-        assert isinstance(error.__cause__, MapdlDidNotStart)
+        assert type(error.__cause__) is MapdlDidNotStart
         message = str(error)
         assert message.startswith("Failed to launch MAPDL")
         assert " ".join(cmd) in message
@@ -578,4 +582,36 @@ class TestStartupFailure:
         message = str(error)
         assert "exit code 4" in message
         assert "mapdl stdout line" in message
+        assert elapsed < 10
+
+    @pytest.mark.parametrize(
+        "line, stream, cause, hint",
+        [
+            (
+                "*** ERROR - ANSYS license not available.",
+                "sys.stdout",
+                NotAvailableLicenses,
+                "license is not available",
+            ),
+            (
+                "mpirun: command not found",
+                "sys.stderr",
+                IncorrectMPIConfigurationError,
+                "'mpirun' command was not found",
+            ),
+        ],
+    )
+    def test_early_exit_names_license_and_mpi_failures(
+        self, tmp_path, line, stream, cause, hint
+    ):
+        script = f"import sys; print({line!r}, file={stream}); sys.exit(1)"
+
+        error, elapsed = self._launch(tmp_path, [sys.executable, "-c", script])
+
+        assert type(error.__cause__) is cause
+        message = str(error)
+        assert message.startswith("Failed to launch MAPDL")
+        assert hint in message
+        assert line in message
+        assert "exit code 1" in message
         assert elapsed < 10

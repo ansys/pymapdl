@@ -35,7 +35,12 @@ import time
 from typing import IO, Callable, Dict, List, Optional, Tuple, Union
 
 from ansys.mapdl.core import LOG
-from ansys.mapdl.core.errors import LockFileException, MapdlDidNotStart
+from ansys.mapdl.core.errors import (
+    IncorrectMPIConfigurationError,
+    LockFileException,
+    MapdlDidNotStart,
+    NotAvailableLicenses,
+)
 
 from .environment import is_wsl
 from .models import LaunchConfig, ProcessInfo
@@ -341,11 +346,40 @@ def _startup_failure(
     if output_file:
         msg += f"\nMAPDL output was written to: {output_file}"
     stderr = _read_exited_std(*_create_queue_for_std(process.stderr))
-    return MapdlDidNotStart(
-        msg,
-        stdout="\n".join(stdout.splitlines()[-50:]),
-        stderr="\n".join(stderr.splitlines()[-50:]),
-    )
+    error_class = MapdlDidNotStart
+    for marker, specific_class, hint in _STARTUP_FAILURE_HINTS:
+        if marker in stdout or marker in stderr:
+            error_class = specific_class
+            msg += f"\n\n{hint}"
+            break
+    error = error_class(msg)
+    error.stdout = "\n".join(stdout.splitlines()[-50:])
+    error.stderr = "\n".join(stderr.splitlines()[-50:])
+    return error
+
+
+_STARTUP_FAILURE_HINTS: List[Tuple[str, type[MapdlDidNotStart], str]] = [
+    (
+        "ANSYS license not available",
+        NotAvailableLicenses,
+        "The ANSYS license is not available. "
+        "Please ensure that you have a valid license and that the license server is running.\n"
+        "For more information visit: "
+        "https://mapdl.docs.pyansys.com/version/stable/user_guide/troubleshoot.html#licensing-issues",
+    ),
+    (
+        "mpirun: command not found",
+        IncorrectMPIConfigurationError,
+        "The 'mpirun' command was not found. "
+        "Please ensure that MPI is installed and configured correctly.\n"
+        "If you are using a cluster, ensure that the MPI environment is set up properly.\n"
+        "If you are using a local machine, ensure that MPI is installed and the "
+        "'mpirun' command is available in your PATH.\n"
+        "Additionally, make sure that the selected MPI is compatible with your CPU architecture.\n"
+        "For more information visit: "
+        "https://mapdl.docs.pyansys.com/version/stable/user_guide/troubleshoot.html#launching-issues",
+    ),
+]
 
 
 def _generate_launch_command(config: LaunchConfig) -> List[str]:
