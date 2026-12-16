@@ -24,12 +24,14 @@
 """Offline tests for the shared testing helpers in ``tests/common.py``."""
 
 import os
+import subprocess
+import sys
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
 
-from common import handle_dead_mapdl, relaunch_dead_mapdl
+from common import handle_dead_mapdl, mapdl_process_is_dead, relaunch_dead_mapdl
 
 
 @pytest.fixture
@@ -39,9 +41,17 @@ def run_dir(tmp_path):
     return tmp_path
 
 
-def fake_mapdl(run_dir, alive):
+@pytest.fixture(scope="module")
+def dead_pid():
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    proc.wait()  # reaped, so the pid no longer exists
+    return proc.pid
+
+
+def fake_mapdl(run_dir, pid):
+    # Client flags say "dead" on purpose: only the OS process must decide.
     # No 'directory': reading it on a dead MAPDL would query the server.
-    return SimpleNamespace(exited=not alive, is_alive=alive, _path=str(run_dir))
+    return SimpleNamespace(exited=True, is_alive=False, _pids=[pid], _path=str(run_dir))
 
 
 class FakeRelaunch:
@@ -52,22 +62,32 @@ class FakeRelaunch:
         self.calls.append(test_name)
 
 
-def test_alive_mapdl_does_nothing(run_dir):
+def test_process_check_ignores_client_flags(run_dir, dead_pid):
+    assert not mapdl_process_is_dead(fake_mapdl(run_dir, os.getpid()))
+    assert mapdl_process_is_dead(fake_mapdl(run_dir, dead_pid))
+
+
+def test_unknown_pids_are_not_dead(run_dir):
+    assert not mapdl_process_is_dead(fake_mapdl(run_dir, None))
+
+
+def test_alive_process_does_nothing_even_if_client_looks_exited(run_dir):
+    """A test that mocks 'is_alive' or calls 'exit()' must not count as a death."""
     relaunch = FakeRelaunch()
     state = {}
 
-    msg = handle_dead_mapdl(fake_mapdl(run_dir, True), "t::a", state, relaunch)
+    msg = handle_dead_mapdl(fake_mapdl(run_dir, os.getpid()), "t::a", state, relaunch)
 
     assert msg is None
     assert relaunch.calls == []
     assert not list(run_dir.glob("crash-*"))
 
 
-def test_first_death_saves_files_and_relaunches_once(run_dir):
+def test_first_death_saves_files_and_relaunches_once(run_dir, dead_pid):
     relaunch = FakeRelaunch()
     state = {}
 
-    msg = handle_dead_mapdl(fake_mapdl(run_dir, False), "t::a", state, relaunch)
+    msg = handle_dead_mapdl(fake_mapdl(run_dir, dead_pid), "t::a", state, relaunch)
 
     assert msg == "MAPDL died after t::a; relaunched (1/1 this session)"
     assert relaunch.calls == ["t::a"]
@@ -75,12 +95,12 @@ def test_first_death_saves_files_and_relaunches_once(run_dir):
     assert (run_dir / "crash-1" / "file.out").read_text() == "out text"
 
 
-def test_second_death_saves_files_and_does_not_relaunch(run_dir):
+def test_second_death_saves_files_and_does_not_relaunch(run_dir, dead_pid):
     relaunch = FakeRelaunch()
     state = {}
-    handle_dead_mapdl(fake_mapdl(run_dir, False), "t::a", state, relaunch)
+    handle_dead_mapdl(fake_mapdl(run_dir, dead_pid), "t::a", state, relaunch)
 
-    msg = handle_dead_mapdl(fake_mapdl(run_dir, False), "t::b", state, relaunch)
+    msg = handle_dead_mapdl(fake_mapdl(run_dir, dead_pid), "t::b", state, relaunch)
 
     assert msg == "MAPDL died again after t::b; not relaunching"
     assert relaunch.calls == ["t::a"]
