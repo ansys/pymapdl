@@ -324,6 +324,66 @@ def _processes_in(run_dir: Path) -> List[int]:
     return pids
 
 
+def _listeners_on(port: int) -> List[psutil.Process]:
+    """Processes with a listening socket on ``port``."""
+    found = []
+    for proc in psutil.process_iter():
+        try:
+            if any(
+                conn.laddr and conn.laddr.port == port and conn.status == "LISTEN"
+                for conn in proc.net_connections(kind="inet")
+            ):
+                found.append(proc)
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+    return found
+
+
+def _kill_tree(proc: psutil.Process) -> None:
+    try:
+        family = [*proc.children(recursive=True), proc]
+    except psutil.NoSuchProcess:
+        return
+    for member in family:
+        try:
+            member.kill()
+        except psutil.NoSuchProcess:
+            pass
+    psutil.wait_procs(family, timeout=10)
+
+
+def free_mapdl_port(port: int, run_dir: Path, timeout: float = 30) -> None:
+    """Kill what is left of a dead MAPDL so ``port`` can be reused.
+
+    A crash, or a kill of only the tracked PIDs, can leave MAPDL children (MPI
+    workers) that still listen on the gRPC port, and the launcher then refuses
+    the port. Kills processes listening on ``port`` or running in ``run_dir``,
+    never this Python process or its parents, then waits for the port.
+    """
+    me = psutil.Process()
+    spared = {me.pid, *(parent.pid for parent in me.parents())}
+    run_dir = Path(run_dir).resolve()
+
+    deadline = time.time() + timeout
+    while True:
+        blockers = [p for p in _listeners_on(port) if p.pid not in spared]
+        leftovers = blockers + [
+            psutil.Process(pid) for pid in _processes_in(run_dir) if pid not in spared
+        ]
+        if not blockers and not leftovers:
+            return
+        if time.time() > deadline:
+            if not blockers:
+                return  # the port is free; stuck processes in run_dir don't matter
+            details = "; ".join(
+                f"{p.pid} {p.name()} {' '.join(p.cmdline())[:200]}" for p in blockers
+            )
+            raise RuntimeError(f"Port {port} is still used by PID {details}")
+        for proc in leftovers:
+            _kill_tree(proc)
+        time.sleep(0.5)
+
+
 def relaunch_dead_mapdl(mapdl: Mapdl, test_name: str = "") -> List[int]:
     """Start MAPDL again on the same port and directory, then reconnect ``mapdl``.
 
@@ -331,6 +391,9 @@ def relaunch_dead_mapdl(mapdl: Mapdl, test_name: str = "") -> List[int]:
     Returns the PIDs now tracked for the new MAPDL.
     """
     run_dir = Path(mapdl._path).resolve()
+    mapdl._close_grpc_channel()
+    free_mapdl_port(mapdl._port, run_dir)
+
     # The launcher treats any '.err' file as "MAPDL started": drop the old ones
     # ('handle_dead_mapdl' already copied them) so it waits for the new MAPDL.
     for old_err in run_dir.glob("*.err"):
