@@ -23,6 +23,7 @@
 """JUNK, never merge: kill MAPDL once to prove the suite relaunches it."""
 
 import time
+import warnings
 
 import psutil
 import pytest
@@ -43,6 +44,8 @@ def test_kill_mapdl_once(mapdl):
 
     procs = [psutil.Process(pid) for pid in mapdl._pids if psutil.pid_exists(pid)]
     assert procs, f"no live MAPDL pid in {mapdl._pids}"
+    # Kill only the tracked PIDs: a crash can leave MPI workers behind too,
+    # and the relaunch must cope with them. Print them so the log shows it.
     for proc in procs:
         proc.kill()
     psutil.wait_procs(procs, timeout=30)
@@ -51,3 +54,22 @@ def test_kill_mapdl_once(mapdl):
     while mapdl.is_alive and time.time() < deadline:
         time.sleep(1)
     assert not mapdl.is_alive, "MAPDL still looks alive after SIGKILL"
+
+    survivors = []
+    for proc in psutil.process_iter(["pid", "name", "cmdline"]):
+        try:
+            on_port = any(
+                conn.laddr and conn.laddr.port == mapdl._port
+                for conn in proc.net_connections(kind="inet")
+            )
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+        if on_port:
+            survivors.append(
+                f"{proc.info['pid']} {proc.info['name']} "
+                f"{' '.join(proc.info['cmdline'] or [])[:150]}"
+            )
+    # A warning, not print(): it shows in the summary even when the test passes.
+    warnings.warn(
+        f"JUNK: killed {mapdl._pids}; still on port {mapdl._port}: {survivors}"
+    )
