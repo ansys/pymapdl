@@ -1,0 +1,115 @@
+# Throwaway workflow for junk/compose-flake-forced-kill: runs only the compose local job.
+name: Junk compose local
+
+on:
+  push:
+    branches:
+      - junk/compose-flake-forced-kill
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker-compose-test-local:
+    name: "Docker Compose Local: ${{ matrix.mapdl-version }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read  # Needed to read repository contents for tests
+      packages: read  # Needed to pull Docker images from GitHub packages
+    strategy:
+      fail-fast: false
+      matrix:
+        mapdl-version: ['v25.2-ubuntu-cicd', 'v25.1-ubuntu-cicd']
+    env:
+      file_name: "local-docker-${{ matrix.mapdl-version }}"
+    steps:
+      - name: "Install Git and checkout project"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: "Login to GitHub Container Registry"
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 #v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: "Install uv"
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 #v10.4.2
+        with:
+          version: "0.13.8"
+
+      - name: "Run docker compose tests (local-host profile)"
+        env:
+          ANSYSLMD_LICENSE_FILE: "1055@${{ secrets.LICENSE_SERVER }}"
+          DOCKER_IMAGE: ghcr.io/ansys/mapdl:${{ matrix.mapdl-version }}
+          FILE_NAME: ${{ env.file_name }}
+        run: |
+          uvx tox -e docker-test-local
+
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 #v7.1.1
+        name: "Upload coverage to Codecov"
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }} # required
+          root_dir: ${{ github.workspace }}
+          name: ${{ env.file_name }}
+          files: ${{ env.file_name }}.xml
+          flags: local,ubuntu,${{ matrix.mapdl-version }},dmp,docker
+          verbose: true
+
+      - name: "Upload coverage artifacts"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 #v7.0.2
+        with:
+          name: ${{ env.file_name }}.xml
+          path: ./${{ env.file_name }}.xml
+
+      - name: "Collect and encrypt MAPDL logs"
+        if: always()
+        env:
+          ENCRYPTION_KEY: ${{ secrets.LOG_ENCRYPTION_KEY }}
+          FILE_NAME: ${{ env.file_name }}
+        shell: bash
+        run: |
+          # The container writes as root with 0700 dirs, so read with sudo.
+          sudo find .pytest-tmp "${FILE_NAME}.jsonl" \( -name '*.err' -o -name '*.out' -o -name '*.jsonl' \) -type f -print0 2>/dev/null \
+            | sudo tar --null -czf "./logs-${FILE_NAME}.tgz" -T - || true
+          sudo chown "$(id -u):$(id -g)" "./logs-${FILE_NAME}.tgz" || true
+
+          if [ -f "./logs-${FILE_NAME}.tgz" ]; then
+            openssl enc -aes-256-cbc -salt -pbkdf2 \
+              -in ./logs-${FILE_NAME}.tgz \
+              -out ./logs-${FILE_NAME}.tgz.enc \
+              -pass env:ENCRYPTION_KEY
+            echo "To decrypt locally, use:"
+            echo "openssl enc -aes-256-cbc -d -pbkdf2 -in logs-${FILE_NAME}.tgz.enc -out logs-${FILE_NAME}.tgz -pass pass:YOUR_KEY"
+          else
+            echo "No log file found to encrypt"
+          fi
+
+      - name: "Upload encrypted logs to GitHub"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 #v7.0.2
+        with:
+          name: logs-${{ env.file_name }}-encrypted
+          path: ./logs-${{ env.file_name }}.tgz.enc
+          retention-days: 3
+
+      - name: "Cleanup docker compose"
+        if: always()
+        working-directory: docker/testing
+        env:
+          # To avoid warnings
+          ANSYSLMD_LICENSE_FILE: ""
+          DOCKER_IMAGE: ghcr.io/ansys/mapdl:${{ matrix.mapdl-version }}
+        run: |
+          echo "::group:: MAPDL-remote logs"
+          docker compose logs mapdl-local-host || true
+          echo "::endgroup::"
+
+          echo "Stopping all services..."
+          docker compose --profile local-host down -v || true
