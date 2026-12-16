@@ -49,6 +49,7 @@ from common import (
     log_end_test,
     log_start_test,
     make_sure_not_instances_are_left_open,
+    mapdl_process_is_dead,
     restart_mapdl,
     support_plotting,
     testing_dpf_backend,
@@ -560,9 +561,23 @@ def restore_connection(mapdl) -> None:
         mapdl.reconnect_to_mapdl()
 
 
-# Session-wide memory for 'handle_dead_mapdl': last mapdl test run and relaunch count.
+# Session-wide memory for 'handle_dead_mapdl': the shared MAPDL (set by the
+# 'mapdl' fixture), the last mapdl test run, and the relaunch count.
+_session_mapdl = None
 _previous_test = "<no previous test>"
 _dead_mapdl_state: dict = {}
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    """Relaunch a dead MAPDL before any fixture, class-scoped ones included, uses it."""
+    if not (START_INSTANCE and ON_LOCAL) or _session_mapdl is None:
+        return
+    if "mapdl" not in getattr(item, "fixturenames", ()):
+        return
+    message = handle_dead_mapdl(_session_mapdl, _previous_test, _dead_mapdl_state)
+    if message:
+        pytest.fail(message, pytrace=False)
 
 
 @pytest.fixture(autouse=True, scope="function")
@@ -577,11 +592,6 @@ def run_before_and_after_tests(
         return
 
     mapdl = request.getfixturevalue("mapdl")  # get the mapdl fixture
-
-    if START_INSTANCE and ON_LOCAL:
-        message = handle_dead_mapdl(mapdl, _previous_test, _dead_mapdl_state)
-        if message:
-            pytest.fail(message, pytrace=False)
 
     # Always verify clean state before any test that uses mapdl, regardless of
     # DEBUG_TESTING — prevents silent state leaks (mute, non-interactive,
@@ -615,7 +625,7 @@ def run_before_and_after_tests(
     yield  # this is where the testing happens
 
     _previous_test = request.node.nodeid
-    if START_INSTANCE and ON_LOCAL and (mapdl.exited or not mapdl.is_alive):
+    if START_INSTANCE and ON_LOCAL and mapdl_process_is_dead(mapdl):
         return  # MAPDL died during the test: the next setup relaunches it.
 
     # Hand the shared instance back usable: a test that called 'exit()' released
@@ -826,6 +836,9 @@ def mapdl(request, tmpdir_factory):
     mapdl._show_matplotlib_figures = False  # CI: don't show matplotlib figures
     MAPDL_VERSION = mapdl.version  # Caching version
 
+    global _session_mapdl
+    _session_mapdl = mapdl
+
     VALID_PORTS.append(mapdl.port)
 
     if ON_CI:
@@ -839,6 +852,7 @@ def mapdl(request, tmpdir_factory):
     # using yield rather than return here to be able to test exit
     yield mapdl
 
+    _session_mapdl = None
     VALID_PORTS.remove(mapdl.port)
     ###########################################################################
     # test exit: only when allowed to start PYMAPDL

@@ -344,13 +344,32 @@ def relaunch_dead_mapdl(mapdl: Mapdl, test_name: str = "") -> None:
     mapdl.reconnect_to_mapdl()
 
 
+def mapdl_process_is_dead(mapdl) -> bool:
+    """Tell whether every cached MAPDL process is gone.
+
+    Uses the OS, not ``mapdl.exited`` or ``mapdl.is_alive``: tests mock those
+    and call ``exit()``, which closes the client side but leaves MAPDL running.
+    With no cached PID there is nothing to check, so MAPDL counts as alive.
+    """
+    pids = [pid for pid in (mapdl._pids or []) if pid]
+    if not pids:
+        return False
+    for pid in pids:
+        try:
+            if psutil.Process(pid).status() != psutil.STATUS_ZOMBIE:
+                return False
+        except psutil.NoSuchProcess:
+            continue
+    return True
+
+
 def handle_dead_mapdl(mapdl, previous_test, state, relaunch=relaunch_dead_mapdl):
     """Save crash files and relaunch a dead MAPDL at most once per session.
 
     Returns the setup-failure message, or ``None`` when MAPDL is alive.
     ``state`` is a dict owned by the caller that lives for the whole session.
     """
-    if not mapdl.exited and mapdl.is_alive:
+    if not mapdl_process_is_dead(mapdl):
         return None
 
     state["deaths"] = state.get("deaths", 0) + 1
