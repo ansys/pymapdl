@@ -179,6 +179,7 @@ services:
     profiles:
       - local-host
     container_name: mapdl-local-host
+    shm_size: '2gb'
     platform: linux/amd64
     build:
       context: .
@@ -225,6 +226,7 @@ services:
     profiles:
       - local-clone
     container_name: local-clone
+    shm_size: '2gb'
     platform: linux/amd64
     build:
       context: .
