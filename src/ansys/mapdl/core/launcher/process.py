@@ -26,6 +26,7 @@ Functions for launching MAPDL processes, monitoring their status,
 and managing their lifecycle.
 """
 
+from collections import deque
 import os
 from queue import Empty, Queue
 import shlex
@@ -371,10 +372,13 @@ def _exited_process_failure(
     paths = [os.path.join(config.run_location, name) for name in names]
     for path in paths + [config.mapdl_output or ""]:
         if os.path.isfile(path) and os.path.getsize(path):
+            tail: deque[str] = deque(maxlen=50)
             with open(path, errors="replace") as file:
-                lines = file.readlines()
-            msg += f"\n\nLast lines of {path}:\n{''.join(lines[-50:])}"
-            output += "".join(lines)
+                for line in file:
+                    tail.append(line)
+                    if any(hint[0] in line for hint in _STARTUP_FAILURE_HINTS):
+                        output += line
+            msg += f"\n\nLast lines of {path}:\n{''.join(tail)}"
     return _classify_failure(msg, output)
 
 

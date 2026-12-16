@@ -29,7 +29,7 @@ import sys
 import tempfile
 import threading
 import time
-from unittest.mock import ANY, Mock, patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -603,7 +603,9 @@ class TestWaitForProcessReady:
 
         mock_wait_dir.assert_called_once()
         mock_wait_err.assert_called_once()
-        mock_grpc.assert_called_once_with(mock_queue, 10, ANY)
+        mock_grpc.assert_called_once()
+        assert mock_grpc.call_args.args[:2] == (mock_queue, 10)
+        assert callable(mock_grpc.call_args.args[2])
         # The startup reader thread must be attached to the process so
         # downstream teardown logic can join it.
         assert mock_process._startup_stdout_thread is mock_thread

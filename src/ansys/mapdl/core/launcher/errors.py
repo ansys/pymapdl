@@ -71,19 +71,27 @@ class LaunchError(MapdlDidNotStart):
 
     This exception is raised when MAPDL cannot be started, either due to
     process startup failure, timeout, or other runtime issues that prevent
-    the process from reaching a ready state. It is a
+    the process from reaching a ready state. Since this release it is a
     :class:`~ansys.mapdl.core.errors.MapdlDidNotStart`, so it is also caught
     by ``except RuntimeError``.
 
     Parameters
     ----------
-    *args : Any
-        Arguments passed to the base Exception class
+    msg : str, optional
+        Error message. The default is ``"MAPDL failed to start"``.
+    notes : str, optional
+        Additional notes appended to the message.
+    stdout : str, optional
+        MAPDL standard output captured before the failure.
+    stderr : str, optional
+        MAPDL standard error captured before the failure.
 
     Attributes
     ----------
-    args : tuple
-        Exception arguments
+    stdout : str
+        MAPDL standard output captured before the failure.
+    stderr : str
+        MAPDL standard error captured before the failure.
 
     Examples
     --------
@@ -104,7 +112,8 @@ class LaunchError(MapdlDidNotStart):
     - This error typically indicates a runtime problem during launch
     - Check system resources and permissions if this occurs
     - Detailed error messages are usually logged before the exception
-    - Related to MapdlDidNotStart from core.errors module
+    - When the MAPDL process died, ``__cause__`` holds the classified
+      :class:`~ansys.mapdl.core.errors.MapdlDidNotStart` error
     """
 
     pass

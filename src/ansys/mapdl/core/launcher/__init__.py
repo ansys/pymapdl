@@ -191,11 +191,14 @@ def _license_server_note(checker: Optional[LicenseChecker]) -> str:
     if checker is None:
         return ""
     try:
+        checker.wait(timeout=5)
         checker.check()
     except LicenseServerConnectionError as error:
         return f"\n{error}"
     except Exception as error:
-        LOG.error(f"License server check failed: {error}")
+        LOG.warning(f"License server check failed: {error}")
+    finally:
+        checker.stop = True
     return ""
 
 
@@ -343,8 +346,12 @@ def _launch_mapdl_common(
             # Launch locally
             LOG.info("Launching MAPDL locally...")
             if config.license_server_check:
-                license_checker = LicenseChecker(timeout=config.timeout)
-                license_checker.start()
+                try:
+                    license_checker = LicenseChecker(timeout=config.timeout)
+                    license_checker.start()
+                except Exception as error:
+                    LOG.warning(f"License server check could not start: {error}")
+                    license_checker = None
             process_info = _launch_mapdl_process(config, process_env)
 
     except Exception as e:
@@ -819,6 +826,9 @@ def launch_mapdl(
             note = _license_server_note(license_checker)
             raise LaunchError(f"{message}\n{failure}{note}") from failure
         raise LaunchError(message) from e
+    finally:
+        if license_checker is not None:
+            license_checker.stop = True
 
 
 def launch_mapdl_process(
@@ -1103,7 +1113,7 @@ def launch_mapdl_process(
         )
 
     # Use common launch logic
-    _, process_info, _ = _launch_mapdl_common(
+    _, process_info, license_checker = _launch_mapdl_common(
         exec_file=exec_file,
         run_location=run_location,
         jobname=jobname,
@@ -1139,6 +1149,8 @@ def launch_mapdl_process(
         graphics_backend=graphics_backend,
         start_timeout=start_timeout,
     )
+    if license_checker is not None:
+        license_checker.stop = True
 
     # For process-only launching, ensure we're starting a new instance
     if process_info is None:

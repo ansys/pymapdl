@@ -158,12 +158,27 @@ class LicenseChecker:
         if checkout_license:
             self._checkout_thread = self.checkout_license()
 
-    def wait(self):
-        """Wait until the license checks are complete or have timed out."""
-        if self._lic_file_thread is not None:
-            self._lic_file_thread.join()
-        if self._checkout_thread is not None:
-            self._checkout_thread.join()
+    def wait(self, timeout: float | None = None) -> None:
+        """Wait until the license checks are complete or have timed out.
+
+        Parameters
+        ----------
+        timeout : float, optional
+            Maximum time in seconds to wait for all the checks. By default,
+            wait until they finish.
+
+        Examples
+        --------
+        >>> checker = LicenseChecker()
+        >>> checker.start()
+        >>> checker.wait(timeout=5)
+        """
+        deadline = None if timeout is None else time.time() + timeout
+        for thread in (self._lic_file_thread, self._checkout_thread):
+            if thread is not None:
+                thread.join(
+                    None if deadline is None else max(0, deadline - time.time())
+                )
 
     def check(self) -> bool:
         """Report if the license checkout or license check was successful.

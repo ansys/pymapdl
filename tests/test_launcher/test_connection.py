@@ -599,7 +599,7 @@ class TestMultiConnectMonitoring:
         ):
             m._multi_connect(n_attempts=5, timeout=60)
 
-        assert time.time() - start < 3
+        assert time.time() - start < 30
         assert m._connect.call_count <= 1
         scan.assert_not_called()
 

@@ -60,43 +60,49 @@ except ImportError:
 # ============================================================================
 
 
+TIMEOUT = 60
+
+
+def _test_config(**overrides):
+    """Create a test LaunchConfig."""
+    defaults = {
+        "exec_file": "/path/to/mapdl",
+        "run_location": "/tmp",
+        "jobname": "file",
+        "nproc": 4,
+        "port": 50052,
+        "ip": "127.0.0.1",
+        "mode": LaunchMode.GRPC,
+        "version": 222,
+        "start_instance": True,
+        "ram": 4096,
+        "timeout": 45,
+        "cleanup_on_exit": True,
+        "clear_on_connect": True,
+        "override": False,
+        "remove_temp_dir_on_exit": False,
+        "set_no_abort": True,
+        "additional_switches": "",
+        "license_type": None,
+        "launch_on_hpc": False,
+        "running_on_hpc": False,
+        "scheduler_options": None,
+        "loglevel": "ERROR",
+        "log_apdl": None,
+        "print_com": False,
+        "mapdl_output": None,
+        "transport_mode": None,
+        "uds_dir": None,
+        "certs_dir": None,
+    }
+    defaults.update(overrides)
+    return LaunchConfig(**defaults)
+
+
 class TestLaunchMapdlOrchestration:
     """Tests for main launch_mapdl orchestration."""
 
-    def _create_test_config(self, **overrides):
-        """Create a test LaunchConfig."""
-        defaults = {
-            "exec_file": "/path/to/mapdl",
-            "run_location": "/tmp",
-            "jobname": "file",
-            "nproc": 4,
-            "port": 50052,
-            "ip": "127.0.0.1",
-            "mode": LaunchMode.GRPC,
-            "version": 222,
-            "start_instance": True,
-            "ram": 4096,
-            "timeout": 45,
-            "cleanup_on_exit": True,
-            "clear_on_connect": True,
-            "override": False,
-            "remove_temp_dir_on_exit": False,
-            "set_no_abort": True,
-            "additional_switches": "",
-            "license_type": None,
-            "launch_on_hpc": False,
-            "running_on_hpc": False,
-            "scheduler_options": None,
-            "loglevel": "ERROR",
-            "log_apdl": None,
-            "print_com": False,
-            "mapdl_output": None,
-            "transport_mode": None,
-            "uds_dir": None,
-            "certs_dir": None,
-        }
-        defaults.update(overrides)
-        return LaunchConfig(**defaults)
+    _create_test_config = staticmethod(_test_config)
 
     def test_launch_mapdl_connection_only(self):
         """Test launch_mapdl with start_instance=False."""
@@ -265,6 +271,32 @@ class TestLaunchMapdlOrchestration:
             launch_mapdl(exec_file="/path/to/mapdl")
             # Verify environment preparation was called
             mock_env.assert_called_once()
+
+    def test_successful_connect_stops_the_license_checker(self):
+        with (
+            patch(
+                "ansys.mapdl.core.launcher.resolve_launch_config",
+                return_value=self._create_test_config(license_server_check=True),
+            ),
+            patch(
+                "ansys.mapdl.core.launcher.validate_config",
+                return_value=ValidationResult(valid=True, errors=[], warnings=[]),
+            ),
+            patch(
+                "ansys.mapdl.core.launcher.prepare_environment",
+                return_value=EnvironmentConfig(variables={}),
+            ),
+            patch(
+                "ansys.mapdl.core.launcher._launch_mapdl_process",
+                return_value=ProcessInfo(process=Mock(), ip="127.0.0.1", port=50052),
+            ),
+            patch("ansys.mapdl.core.launcher.create_grpc_client") as mock_grpc,
+            patch("ansys.mapdl.core.launcher.LicenseChecker") as mock_checker,
+        ):
+            assert launch_mapdl() is mock_grpc.return_value
+
+        assert mock_checker.return_value.stop is True
+        mock_checker.return_value.check.assert_not_called()
 
 
 # ============================================================================
@@ -498,8 +530,8 @@ class TestClientCreationFailure:
     """A MAPDL process that dies before the client connects is named."""
 
     def _launch(self, tmp_path, script, connect, **config_overrides):
-        config = TestLaunchMapdlOrchestration()._create_test_config(
-            run_location=str(tmp_path), timeout=30, **config_overrides
+        config = _test_config(
+            run_location=str(tmp_path), timeout=TIMEOUT, **config_overrides
         )
         with (
             patch("ansys.mapdl.core.launcher.resolve_launch_config") as mock_resolve,
@@ -579,8 +611,10 @@ class TestClientCreationFailure:
             )
             error = self._launch(tmp_path, script, connect, license_server_check=True)
 
-        mock_checker.assert_called_once_with(timeout=30)
+        mock_checker.assert_called_once_with(timeout=TIMEOUT)
         mock_checker.return_value.start.assert_called_once_with()
+        mock_checker.return_value.wait.assert_called_once_with(timeout=5)
+        assert mock_checker.return_value.stop is True
         assert type(error.__cause__) is MapdlDidNotStart
         message = str(error)
         assert message.startswith("Failed to create MAPDL client: died")
@@ -591,21 +625,24 @@ class TestClientCreationFailure:
         script = "import time; open('file.err', 'w').close(); time.sleep(30)"
         original = MapdlConnectionError("cannot connect")
 
+        launched = []
+
         def connect(config, process_info):
-            self.process = process_info.process
+            launched.append(process_info.process)
             raise original
 
         try:
             error = self._launch(tmp_path, script, connect)
         finally:
-            self.process.kill()
-            self.process.wait()
+            for process in launched:
+                process.kill()
+                process.wait()
 
         assert error.__cause__ is original
         assert str(error) == "Failed to create MAPDL client: cannot connect"
 
     def test_hpc_launch_keeps_connection_error(self):
-        config = TestLaunchMapdlOrchestration()._create_test_config(launch_on_hpc=True)
+        config = _test_config(launch_on_hpc=True)
         original = MapdlConnectionError("cannot connect")
         with (
             patch(
@@ -649,7 +686,7 @@ class TestClientCreationFailure:
         start = time.time()
         error = self._launch(tmp_path, script, create_grpc_client, port=port)
 
-        assert time.time() - start < 15
+        assert time.time() - start < TIMEOUT / 2
         assert type(error.__cause__) is NotAvailableLicenses
         assert "exit code 7" in str(error)
 

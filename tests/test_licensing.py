@@ -375,3 +375,23 @@ def test__checkout_license(license_checker):
 def test_verbose_deprecating():
     with pytest.raises(DeprecationWarning):
         licensing.LicenseChecker(verbose=True)
+
+
+def test_wait_timeout_bounds_the_wait():
+    import threading
+
+    release = threading.Event()
+    checker = licensing.LicenseChecker()
+    checker._lic_file_thread = threading.Thread(target=release.wait, daemon=True)
+    checker._checkout_thread = threading.Thread(target=release.wait, daemon=True)
+    checker._lic_file_thread.start()
+    checker._checkout_thread.start()
+
+    start = time.time()
+    checker.wait(timeout=0.2)
+    assert time.time() - start < 5
+    assert checker._lic_file_thread.is_alive()
+
+    release.set()
+    checker.wait()
+    assert not checker._checkout_thread.is_alive()

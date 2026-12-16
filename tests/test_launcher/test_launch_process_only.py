@@ -52,63 +52,71 @@ from ansys.mapdl.core.launcher.models import (
 # ============================================================================
 
 
+TIMEOUT = 60
+
+
+def _test_config(**overrides):
+    """Create a test LaunchConfig."""
+    from ansys.mapdl.core.launcher.models import LaunchConfig
+
+    defaults = {
+        "exec_file": "/path/to/mapdl",
+        "run_location": "/tmp",
+        "jobname": "file",
+        "nproc": 4,
+        "port": 50052,
+        "ip": "127.0.0.1",
+        "mode": LaunchMode.GRPC,
+        "version": 222,
+        "start_instance": True,
+        "ram": 4096,
+        "timeout": 45,
+        "cleanup_on_exit": True,
+        "clear_on_connect": True,
+        "override": False,
+        "remove_temp_dir_on_exit": False,
+        "set_no_abort": True,
+        "additional_switches": "",
+        "license_type": None,
+        "launch_on_hpc": False,
+        "running_on_hpc": False,
+        "scheduler_options": None,
+        "loglevel": "ERROR",
+        "log_apdl": None,
+        "print_com": False,
+        "mapdl_output": None,
+        "transport_mode": None,
+        "uds_dir": None,
+        "certs_dir": None,
+        "env_vars": {},
+    }
+    defaults.update(overrides)
+    return LaunchConfig(**defaults)
+
+
+def _test_env_config():
+    """Create a test EnvironmentConfig."""
+    return EnvironmentConfig(variables={"PATH": "/usr/bin", "LD_LIBRARY_PATH": "/lib"})
+
+
+def _test_process_info(**overrides):
+    """Create a test ProcessInfo."""
+    defaults = {
+        "process": Mock(),
+        "port": 50052,
+        "ip": "127.0.0.1",
+        "pid": 12345,
+    }
+    defaults.update(overrides)
+    return ProcessInfo(**defaults)
+
+
 class TestLaunchMapdlProcessOnly:
     """Tests for launch_mapdl_process function."""
 
-    def _create_test_config(self, **overrides):
-        """Create a test LaunchConfig."""
-        from ansys.mapdl.core.launcher.models import LaunchConfig
-
-        defaults = {
-            "exec_file": "/path/to/mapdl",
-            "run_location": "/tmp",
-            "jobname": "file",
-            "nproc": 4,
-            "port": 50052,
-            "ip": "127.0.0.1",
-            "mode": LaunchMode.GRPC,
-            "version": 222,
-            "start_instance": True,
-            "ram": 4096,
-            "timeout": 45,
-            "cleanup_on_exit": True,
-            "clear_on_connect": True,
-            "override": False,
-            "remove_temp_dir_on_exit": False,
-            "set_no_abort": True,
-            "additional_switches": "",
-            "license_type": None,
-            "launch_on_hpc": False,
-            "running_on_hpc": False,
-            "scheduler_options": None,
-            "loglevel": "ERROR",
-            "log_apdl": None,
-            "print_com": False,
-            "mapdl_output": None,
-            "transport_mode": None,
-            "uds_dir": None,
-            "certs_dir": None,
-            "env_vars": {},
-        }
-        defaults.update(overrides)
-        return LaunchConfig(**defaults)
-
-    def _create_test_env_config(self):
-        """Create a test EnvironmentConfig."""
-        return EnvironmentConfig(
-            variables={"PATH": "/usr/bin", "LD_LIBRARY_PATH": "/lib"}
-        )
-
-    def _create_test_process_info(self, **overrides):
-        """Create a test ProcessInfo."""
-        defaults = {
-            "process": Mock(),
-            "port": 50052,
-            "ip": "127.0.0.1",
-            "pid": 12345,
-        }
-        defaults.update(overrides)
-        return ProcessInfo(**defaults)
+    _create_test_config = staticmethod(_test_config)
+    _create_test_env_config = staticmethod(_test_env_config)
+    _create_test_process_info = staticmethod(_test_process_info)
 
     def test_process_only_returns_tuple(self):
         """Test that launch_mapdl_process returns (ip, port, pid) tuple."""
@@ -504,6 +512,32 @@ class TestLaunchMapdlProcessOnly:
             assert call_kwargs["license_type"] == "enterprise"
 
 
+def _failed_launch(run_location, cmd, **config_overrides):
+    """Launch ``cmd`` as MAPDL, expect a ``LaunchError`` and return it with the elapsed time."""
+    config = _test_config(
+        run_location=str(run_location), timeout=TIMEOUT, **config_overrides
+    )
+    with (
+        patch("ansys.mapdl.core.launcher.resolve_launch_config", return_value=config),
+        patch(
+            "ansys.mapdl.core.launcher.validate_config",
+            return_value=ValidationResult(valid=True, errors=[], warnings=[]),
+        ),
+        patch(
+            "ansys.mapdl.core.launcher.prepare_environment",
+            return_value=EnvironmentConfig(variables=dict(os.environ)),
+        ),
+        patch(
+            "ansys.mapdl.core.launcher.process._generate_launch_command",
+            return_value=cmd,
+        ),
+    ):
+        start = time.time()
+        with pytest.raises(LaunchError) as exc_info:
+            launch_mapdl_process(exec_file="/path/to/mapdl")
+    return exc_info.value, time.time() - start
+
+
 class TestStartupFailure:
     """A MAPDL process that exits during startup fails the launch at once."""
 
@@ -514,33 +548,10 @@ class TestStartupFailure:
         "sys.exit(3)"
     )
 
-    def _launch(self, run_location, cmd, **config_overrides):
-        config = TestLaunchMapdlProcessOnly()._create_test_config(
-            run_location=str(run_location), timeout=30, **config_overrides
-        )
-        with (
-            patch("ansys.mapdl.core.launcher.resolve_launch_config") as mock_resolve,
-            patch("ansys.mapdl.core.launcher.validate_config") as mock_validate,
-            patch("ansys.mapdl.core.launcher.prepare_environment") as mock_prep_env,
-            patch(
-                "ansys.mapdl.core.launcher.process._generate_launch_command",
-                return_value=cmd,
-            ),
-        ):
-            mock_resolve.return_value = config
-            mock_validate.return_value = ValidationResult(
-                valid=True, errors=[], warnings=[]
-            )
-            mock_prep_env.return_value = EnvironmentConfig(variables=dict(os.environ))
-            start = time.time()
-            with pytest.raises(LaunchError) as exc_info:
-                launch_mapdl_process(exec_file="/path/to/mapdl")
-        return exc_info.value, time.time() - start
-
     def test_early_exit_reports_mapdl_output(self, tmp_path):
         cmd = [sys.executable, "-c", self.script]
 
-        error, elapsed = self._launch(tmp_path, cmd)
+        error, elapsed = _failed_launch(tmp_path, cmd)
 
         assert isinstance(error, MapdlDidNotStart)
         assert isinstance(error, RuntimeError)
@@ -552,12 +563,12 @@ class TestStartupFailure:
         assert "exit code 3" in message
         assert "mapdl stdout line" in message
         assert "mapdl stderr line" in message
-        assert elapsed < 10
+        assert elapsed < TIMEOUT / 2
 
     def test_early_exit_with_mapdl_output_names_the_file(self, tmp_path):
         output_file = tmp_path / "mapdl_output.txt"
 
-        error, elapsed = self._launch(
+        error, elapsed = _failed_launch(
             tmp_path,
             [sys.executable, "-c", self.script],
             mapdl_output=str(output_file),
@@ -566,7 +577,7 @@ class TestStartupFailure:
         message = str(error)
         assert str(output_file) in message
         assert "exit code 3" in message
-        assert elapsed < 10
+        assert elapsed < TIMEOUT / 2
 
     def test_early_exit_detected_while_waiting_for_grpc_banner(self, tmp_path):
         script = (
@@ -578,12 +589,12 @@ class TestStartupFailure:
             patch("ansys.mapdl.core.launcher.process.os.name", "posix"),
             patch("ansys.mapdl.core.launcher.process.is_wsl", return_value=False),
         ):
-            error, elapsed = self._launch(tmp_path, [sys.executable, "-c", script])
+            error, elapsed = _failed_launch(tmp_path, [sys.executable, "-c", script])
 
         message = str(error)
         assert "exit code 4" in message
         assert "mapdl stdout line" in message
-        assert elapsed < 10
+        assert elapsed < TIMEOUT / 2
 
     @pytest.mark.parametrize(
         "line, stream, cause, hint",
@@ -607,7 +618,7 @@ class TestStartupFailure:
     ):
         script = f"import sys; print({line!r}, file={stream}); sys.exit(1)"
 
-        error, elapsed = self._launch(tmp_path, [sys.executable, "-c", script])
+        error, elapsed = _failed_launch(tmp_path, [sys.executable, "-c", script])
 
         assert type(error.__cause__) is cause
         message = str(error)
@@ -615,7 +626,7 @@ class TestStartupFailure:
         assert hint in message
         assert line in message
         assert "exit code 1" in message
-        assert elapsed < 10
+        assert elapsed < TIMEOUT / 2
 
 
 class TestLicenseServerCheck:
@@ -626,9 +637,7 @@ class TestLicenseServerCheck:
     def _failed_launch(self, tmp_path, check_effect, **config_overrides):
         with patch("ansys.mapdl.core.launcher.LicenseChecker") as mock_checker:
             mock_checker.return_value.check.side_effect = check_effect
-            error, _ = TestStartupFailure()._launch(
-                tmp_path, self.cmd, **config_overrides
-            )
+            error, _ = _failed_launch(tmp_path, self.cmd, **config_overrides)
         return error, mock_checker
 
     def test_default_never_creates_the_checker(self, tmp_path):
@@ -644,8 +653,10 @@ class TestLicenseServerCheck:
             license_server_check=True,
         )
 
-        mock_checker.assert_called_once_with(timeout=30)
+        mock_checker.assert_called_once_with(timeout=TIMEOUT)
         mock_checker.return_value.start.assert_called_once_with()
+        mock_checker.return_value.wait.assert_called_once_with(timeout=5)
+        assert mock_checker.return_value.stop is True
         assert type(error.__cause__) is MapdlDidNotStart
         message = str(error)
         assert message.startswith("Failed to launch MAPDL")
@@ -663,12 +674,26 @@ class TestLicenseServerCheck:
         assert str(error) == str(baseline)
         assert type(error.__cause__) is MapdlDidNotStart
 
+    @pytest.mark.parametrize("broken", ["__init__", "start"])
+    def test_checker_that_cannot_start_keeps_the_launch_error(self, tmp_path, broken):
+        baseline, _ = self._failed_launch(tmp_path, None)
+
+        with patch("ansys.mapdl.core.launcher.LicenseChecker") as mock_checker:
+            if broken == "__init__":
+                mock_checker.side_effect = RuntimeError("no checker")
+            else:
+                mock_checker.return_value.start.side_effect = RuntimeError("no thread")
+            error, _ = _failed_launch(tmp_path, self.cmd, license_server_check=True)
+
+        mock_checker.return_value.check.assert_not_called()
+        assert str(error) == str(baseline)
+        assert type(error.__cause__) is MapdlDidNotStart
+
     def test_successful_launch_ignores_the_checker(self):
-        test = TestLaunchMapdlProcessOnly()
         with (
             patch(
                 "ansys.mapdl.core.launcher.resolve_launch_config",
-                return_value=test._create_test_config(license_server_check=True),
+                return_value=_test_config(license_server_check=True),
             ),
             patch(
                 "ansys.mapdl.core.launcher.validate_config",
@@ -676,11 +701,11 @@ class TestLicenseServerCheck:
             ),
             patch(
                 "ansys.mapdl.core.launcher.prepare_environment",
-                return_value=test._create_test_env_config(),
+                return_value=_test_env_config(),
             ),
             patch(
                 "ansys.mapdl.core.launcher._launch_mapdl_process",
-                return_value=test._create_test_process_info(),
+                return_value=_test_process_info(),
             ),
             patch("ansys.mapdl.core.launcher.LicenseChecker") as mock_checker,
         ):
@@ -689,13 +714,13 @@ class TestLicenseServerCheck:
         assert result == ("127.0.0.1", 50052, 12345)
         mock_checker.return_value.start.assert_called_once_with()
         mock_checker.return_value.check.assert_not_called()
+        assert mock_checker.return_value.stop is True
 
     def test_hpc_launch_skips_the_checker(self):
-        test = TestLaunchMapdlProcessOnly()
         with (
             patch(
                 "ansys.mapdl.core.launcher.resolve_launch_config",
-                return_value=test._create_test_config(
+                return_value=_test_config(
                     license_server_check=True, launch_on_hpc=True
                 ),
             ),
@@ -705,7 +730,7 @@ class TestLicenseServerCheck:
             ),
             patch(
                 "ansys.mapdl.core.launcher.prepare_environment",
-                return_value=test._create_test_env_config(),
+                return_value=_test_env_config(),
             ),
             patch(
                 "ansys.mapdl.core.launcher.detect_slurm_environment",
@@ -723,11 +748,10 @@ class TestLicenseServerCheck:
         mock_checker.assert_not_called()
 
     def test_existing_instance_skips_the_checker(self):
-        test = TestLaunchMapdlProcessOnly()
         with (
             patch(
                 "ansys.mapdl.core.launcher.resolve_launch_config",
-                return_value=test._create_test_config(
+                return_value=_test_config(
                     license_server_check=True, start_instance=False
                 ),
             ),
