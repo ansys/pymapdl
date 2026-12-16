@@ -391,6 +391,7 @@ def _license_name(license_type: str) -> str:
             "or has been deprecated. PyMAPDL still sends it to MAPDL. "
             f"Recognized license names: {', '.join(ALLOWABLE_LICENSES)}",
             UserWarning,
+            stacklevel=2,
         )
     return name
 

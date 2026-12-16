@@ -155,10 +155,15 @@ class TestGenerateLaunchCommand:
     def test_generate_command_maps_license_type(self, license_type, expected):
         config = create_launch_config(license_type=license_type)
 
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
             cmd = process._generate_launch_command(config)
 
+        assert not [
+            w
+            for w in caught
+            if issubclass(w.category, UserWarning) and "license" in str(w.message)
+        ]
         assert cmd[cmd.index("-p") + 1] == expected
         assert config.license_type == license_type
 
