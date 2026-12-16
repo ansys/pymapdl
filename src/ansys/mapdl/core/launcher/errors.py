@@ -22,6 +22,8 @@
 
 """Custom exceptions for MAPDL launcher."""
 
+from ansys.mapdl.core.errors import MapdlDidNotStart
+
 
 class ConfigurationError(Exception):
     """Raised when configuration is invalid or contains conflicting options.
@@ -64,12 +66,14 @@ class ConfigurationError(Exception):
     pass
 
 
-class LaunchError(Exception):
+class LaunchError(MapdlDidNotStart):
     """Raised when MAPDL process fails to launch or start successfully.
 
     This exception is raised when MAPDL cannot be started, either due to
     process startup failure, timeout, or other runtime issues that prevent
-    the process from reaching a ready state.
+    the process from reaching a ready state. It is a
+    :class:`~ansys.mapdl.core.errors.MapdlDidNotStart`, so it is also caught
+    by ``except RuntimeError``.
 
     Parameters
     ----------

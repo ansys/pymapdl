@@ -22,10 +22,14 @@
 
 """Unit tests for launch_mapdl_process function in launcher module."""
 
+import os
+import sys
+import time
 from unittest.mock import Mock, patch
 
 import pytest
 
+from ansys.mapdl.core.errors import MapdlDidNotStart
 from ansys.mapdl.core.launcher import (
     ConfigurationError,
     LaunchError,
@@ -493,3 +497,85 @@ class TestLaunchMapdlProcessOnly:
             assert call_kwargs["override"] is True
             assert call_kwargs["version"] == 231
             assert call_kwargs["license_type"] == "enterprise"
+
+
+class TestStartupFailure:
+    """A MAPDL process that exits during startup fails the launch at once."""
+
+    script = (
+        "import sys; "
+        "print('mapdl stdout line'); "
+        "print('mapdl stderr line', file=sys.stderr); "
+        "sys.exit(3)"
+    )
+
+    def _launch(self, run_location, cmd, **config_overrides):
+        config = TestLaunchMapdlProcessOnly()._create_test_config(
+            run_location=str(run_location), timeout=30, **config_overrides
+        )
+        with (
+            patch("ansys.mapdl.core.launcher.resolve_launch_config") as mock_resolve,
+            patch("ansys.mapdl.core.launcher.validate_config") as mock_validate,
+            patch("ansys.mapdl.core.launcher.prepare_environment") as mock_prep_env,
+            patch(
+                "ansys.mapdl.core.launcher.process._generate_launch_command",
+                return_value=cmd,
+            ),
+        ):
+            mock_resolve.return_value = config
+            mock_validate.return_value = ValidationResult(
+                valid=True, errors=[], warnings=[]
+            )
+            mock_prep_env.return_value = EnvironmentConfig(variables=dict(os.environ))
+            start = time.time()
+            with pytest.raises(LaunchError) as exc_info:
+                launch_mapdl_process(exec_file="/path/to/mapdl")
+        return exc_info.value, time.time() - start
+
+    def test_early_exit_reports_mapdl_output(self, tmp_path):
+        cmd = [sys.executable, "-c", self.script]
+
+        error, elapsed = self._launch(tmp_path, cmd)
+
+        assert isinstance(error, MapdlDidNotStart)
+        assert isinstance(error, RuntimeError)
+        assert isinstance(error.__cause__, MapdlDidNotStart)
+        message = str(error)
+        assert message.startswith("Failed to launch MAPDL")
+        assert " ".join(cmd) in message
+        assert str(tmp_path) in message
+        assert "exit code 3" in message
+        assert "mapdl stdout line" in message
+        assert "mapdl stderr line" in message
+        assert elapsed < 10
+
+    def test_early_exit_with_mapdl_output_names_the_file(self, tmp_path):
+        output_file = tmp_path / "mapdl_output.txt"
+
+        error, elapsed = self._launch(
+            tmp_path,
+            [sys.executable, "-c", self.script],
+            mapdl_output=str(output_file),
+        )
+
+        message = str(error)
+        assert str(output_file) in message
+        assert "exit code 3" in message
+        assert elapsed < 10
+
+    def test_early_exit_detected_while_waiting_for_grpc_banner(self, tmp_path):
+        script = (
+            "import sys, time; open('file.err', 'w').close(); time.sleep(0.5); "
+            "print('mapdl stdout line'); sys.exit(4)"
+        )
+
+        with (
+            patch("ansys.mapdl.core.launcher.process.os.name", "posix"),
+            patch("ansys.mapdl.core.launcher.process.is_wsl", return_value=False),
+        ):
+            error, elapsed = self._launch(tmp_path, [sys.executable, "-c", script])
+
+        message = str(error)
+        assert "exit code 4" in message
+        assert "mapdl stdout line" in message
+        assert elapsed < 10
