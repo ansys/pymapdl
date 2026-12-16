@@ -29,6 +29,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from ansys.mapdl.core.errors import (
+    LicenseServerConnectionError,
     MapdlConnectionError,
     MapdlDidNotStart,
     NotAvailableLicenses,
@@ -559,6 +560,30 @@ class TestClientCreationFailure:
         assert type(error.__cause__) is MapdlDidNotStart
         assert "exit code 2" in str(error)
         assert "mapdl said goodbye" in str(error)
+
+    def test_unreachable_license_server_is_added_to_the_error(self, tmp_path):
+        script = (
+            "import sys, time; open('file.err', 'w').close(); "
+            "time.sleep(0.5); sys.exit(2)"
+        )
+
+        def connect(config, process_info):
+            process_info.process.wait(timeout=10)
+            raise MapdlConnectionError("died")
+
+        with patch("ansys.mapdl.core.launcher.LicenseChecker") as mock_checker:
+            mock_checker.return_value.check.side_effect = LicenseServerConnectionError(
+                "license server 1055@nowhere unreachable"
+            )
+            error = self._launch(tmp_path, script, connect, license_server_check=True)
+
+        mock_checker.assert_called_once_with(timeout=30)
+        mock_checker.return_value.start.assert_called_once_with()
+        assert type(error.__cause__) is MapdlDidNotStart
+        message = str(error)
+        assert message.startswith("Failed to create MAPDL client: died")
+        assert "exit code 2" in message
+        assert "license server 1055@nowhere unreachable" in message
 
     def test_alive_process_keeps_connection_error(self, tmp_path):
         script = "import time; open('file.err', 'w').close(); time.sleep(30)"

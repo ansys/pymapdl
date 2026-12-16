@@ -31,6 +31,7 @@ import pytest
 
 from ansys.mapdl.core.errors import (
     IncorrectMPIConfigurationError,
+    LicenseServerConnectionError,
     MapdlDidNotStart,
     NotAvailableLicenses,
 )
@@ -615,3 +616,128 @@ class TestStartupFailure:
         assert line in message
         assert "exit code 1" in message
         assert elapsed < 10
+
+
+class TestLicenseServerCheck:
+    """``license_server_check=True`` reports the license server on a failed launch."""
+
+    cmd = [sys.executable, "-c", TestStartupFailure.script]
+
+    def _failed_launch(self, tmp_path, check_effect, **config_overrides):
+        with patch("ansys.mapdl.core.launcher.LicenseChecker") as mock_checker:
+            mock_checker.return_value.check.side_effect = check_effect
+            error, _ = TestStartupFailure()._launch(
+                tmp_path, self.cmd, **config_overrides
+            )
+        return error, mock_checker
+
+    def test_default_never_creates_the_checker(self, tmp_path):
+        error, mock_checker = self._failed_launch(tmp_path, None)
+
+        mock_checker.assert_not_called()
+        assert "exit code 3" in str(error)
+
+    def test_unreachable_server_is_added_to_the_launch_error(self, tmp_path):
+        error, mock_checker = self._failed_launch(
+            tmp_path,
+            LicenseServerConnectionError("license server 1055@nowhere unreachable"),
+            license_server_check=True,
+        )
+
+        mock_checker.assert_called_once_with(timeout=30)
+        mock_checker.return_value.start.assert_called_once_with()
+        assert type(error.__cause__) is MapdlDidNotStart
+        message = str(error)
+        assert message.startswith("Failed to launch MAPDL")
+        assert "exit code 3" in message
+        assert "license server 1055@nowhere unreachable" in message
+
+    def test_checker_crash_keeps_the_launch_error(self, tmp_path):
+        baseline, _ = self._failed_launch(tmp_path, None)
+
+        error, mock_checker = self._failed_launch(
+            tmp_path, RuntimeError("checker exploded"), license_server_check=True
+        )
+
+        mock_checker.return_value.check.assert_called_once_with()
+        assert str(error) == str(baseline)
+        assert type(error.__cause__) is MapdlDidNotStart
+
+    def test_successful_launch_ignores_the_checker(self):
+        test = TestLaunchMapdlProcessOnly()
+        with (
+            patch(
+                "ansys.mapdl.core.launcher.resolve_launch_config",
+                return_value=test._create_test_config(license_server_check=True),
+            ),
+            patch(
+                "ansys.mapdl.core.launcher.validate_config",
+                return_value=ValidationResult(valid=True, errors=[], warnings=[]),
+            ),
+            patch(
+                "ansys.mapdl.core.launcher.prepare_environment",
+                return_value=test._create_test_env_config(),
+            ),
+            patch(
+                "ansys.mapdl.core.launcher._launch_mapdl_process",
+                return_value=test._create_test_process_info(),
+            ),
+            patch("ansys.mapdl.core.launcher.LicenseChecker") as mock_checker,
+        ):
+            result = launch_mapdl_process(license_server_check=True)
+
+        assert result == ("127.0.0.1", 50052, 12345)
+        mock_checker.return_value.start.assert_called_once_with()
+        mock_checker.return_value.check.assert_not_called()
+
+    def test_hpc_launch_skips_the_checker(self):
+        test = TestLaunchMapdlProcessOnly()
+        with (
+            patch(
+                "ansys.mapdl.core.launcher.resolve_launch_config",
+                return_value=test._create_test_config(
+                    license_server_check=True, launch_on_hpc=True
+                ),
+            ),
+            patch(
+                "ansys.mapdl.core.launcher.validate_config",
+                return_value=ValidationResult(valid=True, errors=[], warnings=[]),
+            ),
+            patch(
+                "ansys.mapdl.core.launcher.prepare_environment",
+                return_value=test._create_test_env_config(),
+            ),
+            patch(
+                "ansys.mapdl.core.launcher.detect_slurm_environment",
+                return_value=False,
+            ),
+            patch(
+                "ansys.mapdl.core.launcher._launch_on_hpc_fn",
+                side_effect=RuntimeError("sbatch failed"),
+            ),
+            patch("ansys.mapdl.core.launcher.LicenseChecker") as mock_checker,
+            pytest.raises(LaunchError, match="sbatch failed"),
+        ):
+            launch_mapdl_process(license_server_check=True, launch_on_hpc=True)
+
+        mock_checker.assert_not_called()
+
+    def test_existing_instance_skips_the_checker(self):
+        test = TestLaunchMapdlProcessOnly()
+        with (
+            patch(
+                "ansys.mapdl.core.launcher.resolve_launch_config",
+                return_value=test._create_test_config(
+                    license_server_check=True, start_instance=False
+                ),
+            ),
+            patch(
+                "ansys.mapdl.core.launcher.validate_config",
+                return_value=ValidationResult(valid=True, errors=[], warnings=[]),
+            ),
+            patch("ansys.mapdl.core.launcher.LicenseChecker") as mock_checker,
+            pytest.raises(LaunchError, match="requires start_instance=True"),
+        ):
+            launch_mapdl_process(license_server_check=True, start_instance=False)
+
+        mock_checker.assert_not_called()

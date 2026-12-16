@@ -48,6 +48,8 @@ from typing import TYPE_CHECKING, Any, Dict, Literal, Optional, Tuple, Union
 
 from ansys.mapdl.core import LOG
 from ansys.mapdl.core.constants import SUPPORTED_ANSYS_VERSIONS
+from ansys.mapdl.core.errors import LicenseServerConnectionError
+from ansys.mapdl.core.licensing import LicenseChecker
 
 from .config import LOCALHOST, MAPDL_DEFAULT_PORT, resolve_launch_config  # noqa: F401
 from .connection import (  # noqa: F401
@@ -184,6 +186,19 @@ def get_default_ansys_version() -> Union[float, Literal[""]]:
     return get_default_ansys()[1]
 
 
+def _license_server_note(checker: Optional[LicenseChecker]) -> str:
+    """Return the license server failure to append to a launch error."""
+    if checker is None:
+        return ""
+    try:
+        checker.check()
+    except LicenseServerConnectionError as error:
+        return f"\n{error}"
+    except Exception as error:
+        LOG.error(f"License server check failed: {error}")
+    return ""
+
+
 def _launch_mapdl_common(
     exec_file: Optional[str],
     run_location: Optional[str],
@@ -221,11 +236,7 @@ def _launch_mapdl_common(
     start_timeout: Optional[int],
     channel: Optional[Any] = None,
 ):
-    """Common logic for launch_mapdl and launch_mapdl_process.
-
-    Returns:
-        Tuple of (config, process_info) where process_info is None if not launching a new instance
-    """
+    """Return ``(config, process_info, license_checker)`` for both launch entry points."""
     # Step 1: Resolve configuration from arguments, env vars, and defaults
     try:
         config = resolve_launch_config(
@@ -294,7 +305,7 @@ def _launch_mapdl_common(
 
     # Step 3: Handle connection to existing instance (if applicable)
     if not config.start_instance:
-        return config, None
+        return config, None, None
 
     # Step 4: Prepare environment
     try:
@@ -318,6 +329,7 @@ def _launch_mapdl_common(
 
     # Step 5: Launch MAPDL process (local or HPC)
     process_info = None
+    license_checker = None
     try:
         if config.launch_on_hpc:
             # Resolve SLURM resources if available
@@ -330,13 +342,17 @@ def _launch_mapdl_common(
         else:
             # Launch locally
             LOG.info("Launching MAPDL locally...")
+            if config.license_server_check:
+                license_checker = LicenseChecker(timeout=config.timeout)
+                license_checker.start()
             process_info = _launch_mapdl_process(config, process_env)
 
     except Exception as e:
         LOG.error(f"Process launch failed: {e}")
-        raise LaunchError(f"Failed to launch MAPDL: {e}") from e
+        note = _license_server_note(license_checker)
+        raise LaunchError(f"Failed to launch MAPDL: {e}{note}") from e
 
-    return config, process_info
+    return config, process_info, license_checker
 
 
 def launch_mapdl(
@@ -740,7 +756,7 @@ def launch_mapdl(
             stacklevel=3,
         )
 
-    config, process_info = _launch_mapdl_common(
+    config, process_info, license_checker = _launch_mapdl_common(
         exec_file=exec_file,
         run_location=run_location,
         jobname=jobname,
@@ -800,7 +816,8 @@ def launch_mapdl(
         message = f"Failed to create MAPDL client: {e}"
         failure = _exited_process_failure(config, process_info)
         if failure is not None:
-            raise LaunchError(f"{message}\n{failure}") from failure
+            note = _license_server_note(license_checker)
+            raise LaunchError(f"{message}\n{failure}{note}") from failure
         raise LaunchError(message) from e
 
 
@@ -1086,7 +1103,7 @@ def launch_mapdl_process(
         )
 
     # Use common launch logic
-    _, process_info = _launch_mapdl_common(
+    _, process_info, _ = _launch_mapdl_common(
         exec_file=exec_file,
         run_location=run_location,
         jobname=jobname,
