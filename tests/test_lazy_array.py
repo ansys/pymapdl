@@ -27,6 +27,7 @@ from unittest.mock import MagicMock, call
 import numpy as np
 import pytest
 
+from ansys.mapdl.core.errors import MapdlExitedError
 from ansys.mapdl.core.lazy_array import LazyArray
 from ansys.mapdl.core.mapdl import MapdlBase
 from ansys.mapdl.core.mapdl_grpc import MapdlGrpc
@@ -544,3 +545,51 @@ def test_temporary_result_wrappers_remain_eager(monkeypatch):
         np.testing.assert_array_equal(result, values)
 
     assert mapdl.vget.call_count == 3
+
+
+def _mock_grpc_mapdl_for_exit():
+    """Create a MapdlGrpc mock with one tracked lazy parameter, ready to exit."""
+    mapdl = _mock_grpc_mapdl()
+    mapdl._new_lazy_array_parameter()
+    mapdl._exited = False
+    mapdl._exiting = False
+    mapdl._ip = "127.0.0.1"
+    mapdl._port = 50052
+    mapdl._path = None
+    mapdl._start_instance = True
+    mapdl._launched = True
+    mapdl._release_resources = MagicMock()
+    return mapdl
+
+
+def test_exit_forgets_lazy_parameters_when_mapdl_died():
+    """A dead MAPDL during lazy-array cleanup must not stop exit()."""
+    mapdl = _mock_grpc_mapdl_for_exit()
+
+    def _dead_server(*args, **kwargs):
+        # Like 'run()' and 'protect_grpc': flag the instance, then raise.
+        mapdl._exited = True
+        raise MapdlExitedError("MAPDL died")
+
+    mapdl.run.side_effect = _dead_server
+    exited_at_release = []
+    mapdl._release_resources.side_effect = lambda **kwargs: exited_at_release.append(
+        mapdl._exited
+    )
+
+    mapdl.exit(force=True)
+
+    # '_release_resources' does nothing when '_exited' is already set.
+    assert exited_at_release == [False]
+    assert not mapdl._lazy_array_parameters
+
+
+def test_exit_raises_other_lazy_cleanup_errors_after_release():
+    """Other cleanup errors are raised after the resources are released."""
+    mapdl = _mock_grpc_mapdl_for_exit()
+    mapdl.run.side_effect = RuntimeError("delete failed")
+
+    with pytest.raises(RuntimeError, match="delete failed"):
+        mapdl.exit(force=True)
+
+    mapdl._release_resources.assert_called_once()

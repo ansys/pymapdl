@@ -2153,6 +2153,11 @@ class MapdlGrpc(MapdlBase):
             cleanup_error = None
             try:
                 self._cleanup_lazy_array_parameters()
+            except MapdlExitedError:
+                # MAPDL died before the client noticed; its parameters died too.
+                # The error also set '_exited', which would skip the release below.
+                self._lazy_array_parameters.clear()
+                self._exited = False
             except Exception as error:
                 # Continue tearing down the connection, then report the
                 # cleanup failure to the caller.
