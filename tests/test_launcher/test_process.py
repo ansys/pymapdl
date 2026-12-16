@@ -30,6 +30,7 @@ import tempfile
 import threading
 import time
 from unittest.mock import Mock, patch
+import warnings
 
 import pytest
 
@@ -129,6 +130,45 @@ class TestGenerateLaunchCommand:
         cmd = process._generate_launch_command(config)
 
         assert "-p" not in cmd
+
+    @pytest.mark.parametrize(
+        "license_type,expected",
+        [
+            ("Ansys Mechanical Enterprise Solver", "meba"),
+            ("enterprise solver", "meba"),
+            ("  ENTERPRISE SOLVER  ", "meba"),
+            ("Ansys Mechanical Enterprise", "ansys"),
+            ("enterprise", "ansys"),
+            ("Mechanical Enterprise PrepPost", "preppost"),
+            ("PREPPOST", "preppost"),
+            ("Ansys Mechanical Premium", "mech_2"),
+            (" premium ", "mech_2"),
+            ("Ansys Mechanical Pro", "mech_1"),
+            ("Pro", "mech_1"),
+            ("ansys", "ansys"),
+            ("meba", "meba"),
+            ("mech_2", "mech_2"),
+            ("mech_1", "mech_1"),
+            ("preppost", "preppost"),
+        ],
+    )
+    def test_generate_command_maps_license_type(self, license_type, expected):
+        config = create_launch_config(license_type=license_type)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            cmd = process._generate_launch_command(config)
+
+        assert cmd[cmd.index("-p") + 1] == expected
+        assert config.license_type == license_type
+
+    def test_generate_command_unknown_license_type_warns_and_is_sent(self):
+        config = create_launch_config(license_type="aa_t_a")
+
+        with pytest.warns(UserWarning, match="not a recognized license name"):
+            cmd = process._generate_launch_command(config)
+
+        assert cmd[cmd.index("-p") + 1] == "aa_t_a"
 
     def test_generate_command_with_switches(self):
         """Test command generation with additional switches."""
