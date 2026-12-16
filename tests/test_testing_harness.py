@@ -102,24 +102,46 @@ def test_second_death_saves_files_and_does_not_relaunch(run_dir, dead_pid):
 
     msg = handle_dead_mapdl(fake_mapdl(run_dir, dead_pid), "t::b", state, relaunch)
 
-    assert msg == "MAPDL died again after t::b; not relaunching"
+    assert msg == (
+        f"MAPDL died again after t::b; not relaunching (PIDs [{dead_pid}] are gone)"
+    )
     assert relaunch.calls == ["t::a"]
     assert (run_dir / "crash-2" / "file.err").read_text() == "err text"
     assert (run_dir / "crash-2" / "file.out").read_text() == "out text"
 
 
-def test_relaunch_starts_mapdl_on_same_port_and_dir_then_reconnects():
-    mapdl = Mock(_port=50052, _path=os.path.join("run", "dir"))
-    pid = os.getpid()  # a real live pid, so psutil can list its children
+def test_relaunch_tracks_the_server_started_after_the_launcher_returns(run_dir):
+    """On Linux the launched PID is a wrapper; the real server appears later."""
+    mapdl = Mock(_port=50052, _path=str(run_dir))
+    wrapper_pid = 999_999_999  # gone by the time we look, like a finished wrapper
+    server = []
 
+    def start_server_on_reconnect():
+        # '_base_executable': a venv 'python.exe' on Windows is a stub that runs
+        # the real interpreter as a child, so its own PID never has this cwd.
+        server.append(
+            subprocess.Popen(
+                [sys._base_executable, "-c", "import time; time.sleep(30)"],
+                cwd=run_dir,
+            )
+        )
+
+    mapdl.reconnect_to_mapdl.side_effect = start_server_on_reconnect
     with patch(
-        "common.launch_mapdl_process", return_value=("127.0.0.1", 50052, pid)
+        "common.launch_mapdl_process", return_value=("127.0.0.1", 50052, wrapper_pid)
     ) as launch:
-        relaunch_dead_mapdl(mapdl, "t::a")
+        try:
+            pids = relaunch_dead_mapdl(mapdl, "t::a")
+        finally:
+            for proc in server:
+                proc.kill()
+                proc.wait()
 
-    launch.assert_called_once()
     assert launch.call_args.kwargs["port"] == mapdl._port
     assert launch.call_args.kwargs["run_location"] == mapdl._path
     mapdl.reconnect_to_mapdl.assert_called_once_with()
     assert mapdl._mapdl_process is None
-    assert mapdl._pids[0] == pid
+    assert server[0].pid in pids
+    assert mapdl._pids == pids
+    # Old '.err' files are removed so the launcher waits for the new MAPDL.
+    assert not list(run_dir.glob("*.err"))

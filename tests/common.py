@@ -312,11 +312,30 @@ def restart_mapdl(mapdl: Mapdl, test_name: str = "") -> Mapdl:
     return mapdl
 
 
-def relaunch_dead_mapdl(mapdl: Mapdl, test_name: str = "") -> None:
+def _processes_in(run_dir: Path) -> List[int]:
+    """PIDs of live processes whose working directory is ``run_dir``."""
+    pids = []
+    for proc in psutil.process_iter(["pid", "cwd"]):
+        try:
+            if proc.info["cwd"] and Path(proc.info["cwd"]).resolve() == run_dir:
+                pids.append(proc.info["pid"])
+        except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
+            continue
+    return pids
+
+
+def relaunch_dead_mapdl(mapdl: Mapdl, test_name: str = "") -> List[int]:
     """Start MAPDL again on the same port and directory, then reconnect ``mapdl``.
 
     Keeps the shared session object, so every test still holds a valid client.
+    Returns the PIDs now tracked for the new MAPDL.
     """
+    run_dir = Path(mapdl._path).resolve()
+    # The launcher treats any '.err' file as "MAPDL started": drop the old ones
+    # ('handle_dead_mapdl' already copied them) so it waits for the new MAPDL.
+    for old_err in run_dir.glob("*.err"):
+        old_err.unlink()
+
     # Same launch arguments as the 'mapdl' session fixture. Additional switches
     # come from 'PYMAPDL_ADDITIONAL_SWITCHES' in both launchers.
     _, _, pid = launch_mapdl_process(
@@ -328,20 +347,20 @@ def relaunch_dead_mapdl(mapdl: Mapdl, test_name: str = "") -> None:
         # Nobody drains the PIPEs of this process: write to a file so a full
         # stderr PIPE cannot block MAPDL. A '.out' file in the run dir is also
         # saved by 'handle_dead_mapdl' on a second death.
-        mapdl_output=str(Path(mapdl._path) / "relaunch.out"),
+        mapdl_output=str(run_dir / "relaunch.out"),
     )
-    LOG.info(f"MAPDL died after {test_name}; relaunched with PID {pid}.")
 
     # The old Popen handle is dead: drop it so the connection monitor and
-    # 'exit()' do not act on it. Track the new process by PID instead.
+    # 'exit()' do not act on it.
     mapdl._mapdl_process = None
-    try:
-        children = psutil.Process(pid).children(recursive=True)
-    except psutil.NoSuchProcess:
-        children = []
-    mapdl._pids = [pid] + [child.pid for child in children]
-
+    mapdl._pids = [pid]
     mapdl.reconnect_to_mapdl()
+
+    # Only now is the real MAPDL surely running: on Linux the launched PID is a
+    # wrapper script whose child is the server, so track everything in the run dir.
+    mapdl._pids = sorted({pid, *_processes_in(run_dir)})
+    LOG.info(f"MAPDL died after {test_name}; relaunched as PIDs {mapdl._pids}.")
+    return mapdl._pids
 
 
 def mapdl_process_is_dead(mapdl) -> bool:
@@ -382,7 +401,10 @@ def handle_dead_mapdl(mapdl, previous_test, state, relaunch=relaunch_dead_mapdl)
             shutil.copy2(file, crash_dir)
 
     if state.get("relaunched"):
-        return f"MAPDL died again after {previous_test}; not relaunching"
+        return (
+            f"MAPDL died again after {previous_test}; not relaunching "
+            f"(PIDs {mapdl._pids} are gone)"
+        )
 
     # Set first: a relaunch that raises still uses the one try.
     state["relaunched"] = True
