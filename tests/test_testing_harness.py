@@ -23,11 +23,13 @@
 
 """Offline tests for the shared testing helpers in ``tests/common.py``."""
 
+import os
 from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import pytest
 
-from common import handle_dead_mapdl
+from common import handle_dead_mapdl, relaunch_dead_mapdl
 
 
 @pytest.fixture
@@ -84,3 +86,20 @@ def test_second_death_saves_files_and_does_not_relaunch(run_dir):
     assert relaunch.calls == ["t::a"]
     assert (run_dir / "crash-2" / "file.err").read_text() == "err text"
     assert (run_dir / "crash-2" / "file.out").read_text() == "out text"
+
+
+def test_relaunch_starts_mapdl_on_same_port_and_dir_then_reconnects():
+    mapdl = Mock(_port=50052, _path=os.path.join("run", "dir"))
+    pid = os.getpid()  # a real live pid, so psutil can list its children
+
+    with patch(
+        "common.launch_mapdl_process", return_value=("127.0.0.1", 50052, pid)
+    ) as launch:
+        relaunch_dead_mapdl(mapdl, "t::a")
+
+    launch.assert_called_once()
+    assert launch.call_args.kwargs["port"] == mapdl._port
+    assert launch.call_args.kwargs["run_location"] == mapdl._path
+    mapdl.reconnect_to_mapdl.assert_called_once_with()
+    assert mapdl._mapdl_process is None
+    assert mapdl._pids[0] == pid

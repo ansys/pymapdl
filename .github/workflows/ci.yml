@@ -458,7 +458,7 @@ jobs:
           name: ${{ env.file_name }}.xml
           path: ./${{ env.file_name }}.xml
 
-      - name: "Collect, encrypt and upload MAPDL logs"
+      - name: "Collect and encrypt MAPDL logs"
         if: always()
         env:
           ENCRYPTION_KEY: ${{ secrets.LOG_ENCRYPTION_KEY }}
@@ -487,6 +487,7 @@ jobs:
         with:
           name: logs-${{ env.file_name }}-encrypted
           path: ./logs-${{ env.file_name }}.tgz.enc
+          retention-days: 3
 
       - name: "Cleanup docker compose"
         if: always()

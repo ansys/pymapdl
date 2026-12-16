@@ -615,6 +615,9 @@ def run_before_and_after_tests(
     yield  # this is where the testing happens
 
     _previous_test = request.node.nodeid
+    if START_INSTANCE and ON_LOCAL and (mapdl.exited or not mapdl.is_alive):
+        return  # MAPDL died during the test: the next setup relaunches it.
+
     # Hand the shared instance back usable: a test that called 'exit()' released
     # the channel, which does not stop MAPDL. Repair it here rather than at the
     # start of the next test, so that nothing leaks across the boundary.

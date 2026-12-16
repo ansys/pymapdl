@@ -34,7 +34,7 @@ import psutil
 
 from ansys.mapdl.core import LOG, Mapdl
 from ansys.mapdl.core.errors import MapdlConnectionError
-from ansys.mapdl.core.launcher import launch_mapdl
+from ansys.mapdl.core.launcher import launch_mapdl, launch_mapdl_process
 from ansys.mapdl.core.launcher.environment import is_ubuntu as _is_ubuntu
 from ansys.mapdl.core.launcher.network import _is_mapdl_process as is_ansys_process
 
@@ -312,7 +312,39 @@ def restart_mapdl(mapdl: Mapdl, test_name: str = "") -> Mapdl:
     return mapdl
 
 
-def handle_dead_mapdl(mapdl, previous_test, state, relaunch=restart_mapdl):
+def relaunch_dead_mapdl(mapdl: Mapdl, test_name: str = "") -> None:
+    """Start MAPDL again on the same port and directory, then reconnect ``mapdl``.
+
+    Keeps the shared session object, so every test still holds a valid client.
+    """
+    # Same launch arguments as the 'mapdl' session fixture. Additional switches
+    # come from 'PYMAPDL_ADDITIONAL_SWITCHES' in both launchers.
+    _, _, pid = launch_mapdl_process(
+        port=mapdl._port,
+        run_location=mapdl._path,
+        override=True,
+        license_server_check=False,
+        timeout=50,
+        # Nobody drains the PIPEs of this process: write to a file so a full
+        # stderr PIPE cannot block MAPDL. A '.out' file in the run dir is also
+        # saved by 'handle_dead_mapdl' on a second death.
+        mapdl_output=str(Path(mapdl._path) / "relaunch.out"),
+    )
+    LOG.info(f"MAPDL died after {test_name}; relaunched with PID {pid}.")
+
+    # The old Popen handle is dead: drop it so the connection monitor and
+    # 'exit()' do not act on it. Track the new process by PID instead.
+    mapdl._mapdl_process = None
+    try:
+        children = psutil.Process(pid).children(recursive=True)
+    except psutil.NoSuchProcess:
+        children = []
+    mapdl._pids = [pid] + [child.pid for child in children]
+
+    mapdl.reconnect_to_mapdl()
+
+
+def handle_dead_mapdl(mapdl, previous_test, state, relaunch=relaunch_dead_mapdl):
     """Save crash files and relaunch a dead MAPDL at most once per session.
 
     Returns the setup-failure message, or ``None`` when MAPDL is alive.
