@@ -38,9 +38,8 @@ def run_dir(tmp_path):
 
 
 def fake_mapdl(run_dir, alive):
-    return SimpleNamespace(
-        exited=not alive, is_alive=alive, directory=str(run_dir), _path=str(run_dir)
-    )
+    # No 'directory': reading it on a dead MAPDL would query the server.
+    return SimpleNamespace(exited=not alive, is_alive=alive, _path=str(run_dir))
 
 
 class FakeRelaunch:

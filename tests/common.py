@@ -322,7 +322,8 @@ def handle_dead_mapdl(mapdl, previous_test, state, relaunch=restart_mapdl):
         return None
 
     state["deaths"] = state.get("deaths", 0) + 1
-    run_dir = Path(mapdl.directory)
+    # Cached path: 'mapdl.directory' would query the dead server.
+    run_dir = Path(mapdl._path)
     crash_dir = run_dir / f"crash-{state['deaths']}"
     crash_dir.mkdir(exist_ok=True)
     for pattern in ("*.err", "*.out"):
@@ -332,9 +333,8 @@ def handle_dead_mapdl(mapdl, previous_test, state, relaunch=restart_mapdl):
     if state.get("relaunched"):
         return f"MAPDL died again after {previous_test}; not relaunching"
 
-    state["relaunched"] = (
-        True  # set first: a relaunch that raises still uses the one try
-    )
+    # Set first: a relaunch that raises still uses the one try.
+    state["relaunched"] = True
     relaunch(mapdl, previous_test)
     return f"MAPDL died after {previous_test}; relaunched (1/1 this session)"
 
