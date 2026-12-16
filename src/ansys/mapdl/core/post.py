@@ -60,6 +60,14 @@ def check_result_loaded(func):
     return wrapper
 
 
+def _dscale_factor(dmult, displacement, diagonal) -> float:
+    """Return the factor for the ``/DSCALE`` multiplier ``dmult``, read as 0 for AUTO and 1e-60 for OFF."""
+    if dmult == 0:
+        umax = np.linalg.norm(displacement, axis=1).max(initial=0.0)
+        return 0.05 * diagonal / umax if umax else 0.0
+    return 0.0 if abs(dmult) < 1e-30 else dmult
+
+
 def check_comp(component, allowed):
     """Check if a component is valid."""
     if not isinstance(component, str):
@@ -621,8 +629,54 @@ class PostProcessing:
             **kwargs,
         )
 
+    def _result_meshes(self, surf, scalars, stitle, kund) -> list[dict]:
+        """Return ``surf`` as plotter meshes, displaced and overlaid per ``kund`` unless it is ``None``."""
+        meshes = [
+            {
+                "mesh": surf.copy(deep=False),
+                "scalar_bar_args": {"title": stitle},
+                "scalars": scalars,
+            }
+        ]
+        if kund is None:
+            return meshes
+
+        node_id = surf["ansys_node_num"].astype(np.int32) - 1
+        displacement = np.column_stack(
+            [self._ndof_rst("U", comp)[node_id] for comp in "XYZ"]
+        )
+        dmult = self._mapdl.get_value("GRAPH", 1, "DSCALE", "DMULT")
+        displaced = surf.copy()
+        displaced.points = (
+            surf.points
+            + _dscale_factor(dmult, displacement, surf.length) * displacement
+        )
+        meshes[0]["mesh"] = displaced
+
+        if kund == 1:
+            meshes.append({"mesh": surf.copy(deep=False), "style": "wireframe"})
+        elif kund == 2:
+            meshes.append({"mesh": surf.extract_feature_edges()})
+        return meshes
+
     @requires_package("ansys.tools.visualization_interface")
-    def _plot_point_scalars(self, scalars, show_node_numbering=False, **kwargs):
+    def _plot_displaced_shape(self, kund, **kwargs):
+        """Plot the selected elements on their displaced shape."""
+        from ansys.mapdl.core.plotting.visualizer import MapdlPlotter
+
+        with self._mapdl.save_selection:
+            self._mapdl.nsle("s", "all")
+            meshes = self._result_meshes(
+                self._mapdl.mesh._surf, None, kwargs.pop("stitle", ""), kund
+            )
+            pl = MapdlPlotter()
+            pl.plot(meshes, [], [], mapdl=self._mapdl, **kwargs)
+        return pl.show(**kwargs)
+
+    @requires_package("ansys.tools.visualization_interface")
+    def _plot_point_scalars(
+        self, scalars, show_node_numbering=False, kund=None, **kwargs
+    ):
         """Plot point scalars"""
         if not scalars.size:
             raise MapdlRuntimeError(
@@ -656,13 +710,9 @@ class PostProcessing:
             node_id = surf["ansys_node_num"].astype(np.int32) - 1
             all_scalars = all_scalars[node_id]
 
-            meshes = [
-                {
-                    "mesh": surf.copy(deep=False),  # deep=False for ipyvtk-simple
-                    "scalar_bar_args": {"title": kwargs.pop("stitle", "")},
-                    "scalars": all_scalars,
-                }
-            ]
+            meshes = self._result_meshes(
+                surf, all_scalars, kwargs.pop("stitle", ""), kund
+            )
 
             labels = []
             if show_node_numbering:
@@ -674,7 +724,9 @@ class PostProcessing:
         return pl.show(**kwargs)
 
     @requires_package("ansys.tools.visualization_interface")
-    def _plot_cell_scalars(self, scalars, show_elem_numbering=False, **kwargs):
+    def _plot_cell_scalars(
+        self, scalars, show_elem_numbering=False, kund=None, **kwargs
+    ):
         """Plot cell scalars."""
         if not scalars.size:
             raise MapdlRuntimeError(
@@ -744,13 +796,9 @@ class PostProcessing:
             #
             #######################################################################
 
-            meshes = [
-                {
-                    "mesh": surf.copy(deep=False),  # deep=False for ipyvtk-simple
-                    "scalar_bar_args": {"title": kwargs.pop("stitle", "")},
-                    "scalars": surf_values,
-                }
-            ]
+            meshes = self._result_meshes(
+                surf, surf_values, kwargs.pop("stitle", ""), kund
+            )
 
             labels = []
             if show_elem_numbering:

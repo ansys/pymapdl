@@ -59,24 +59,9 @@ PLOT_COMMANDS = [
     "KPLO",
     "LPLO",
     "NPLO",
+    "PLDI",
     "PLES",
-    "PLNS",
-    "PLVA",
-    "PSDG",
-    "SECP",
-    "SPGR",
-    "TBPL",
-    "VPLO",
-]
-
-
-PLOT_COMMANDS = [
-    "APLO",
-    "EPLO",
-    "KPLO",
-    "LPLO",
-    "NPLO",
-    "PLES",
+    "PLET",
     "PLNS",
     "PLVA",
     "PSDG",
