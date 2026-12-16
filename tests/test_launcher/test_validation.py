@@ -24,6 +24,8 @@
 
 from unittest.mock import Mock, patch
 
+import pytest
+
 from ansys.mapdl.core.launcher import LaunchConfig, LaunchMode
 from ansys.mapdl.core.launcher.models import TransportMode, ValidationResult
 from ansys.mapdl.core.launcher.validation import validate_config
@@ -371,6 +373,44 @@ class TestValidationEdgeCases:
         result = validate_config(config)
         assert not result.valid
         assert len(result.errors) >= 2  # Should have multiple errors
+
+
+class TestValidatePortAvailability:
+    """Tests for the busy-port check in validate_config."""
+
+    def _validate_with_port_status(self, override, used_by_mapdl):
+        from ansys.mapdl.core.launcher.models import PortStatus
+
+        config = _create_test_config(override=override)
+        status = PortStatus(port=50052, available=False, used_by_mapdl=used_by_mapdl)
+        with (
+            patch(
+                "ansys.mapdl.core.launcher.network.check_port_status",
+                return_value=status,
+            ),
+            patch("os.path.isfile", return_value=False),
+        ):
+            return validate_config(config)
+
+    @pytest.mark.parametrize("override", [True, False])
+    def test_port_used_by_mapdl_is_an_error(self, override):
+        result = self._validate_with_port_status(override, used_by_mapdl=True)
+
+        assert not result.valid
+        assert any(
+            "Port 50052 is already in use by another MAPDL instance" in error
+            for error in result.errors
+        )
+
+    @pytest.mark.parametrize("override", [True, False])
+    def test_port_used_by_other_process_is_an_error(self, override):
+        result = self._validate_with_port_status(override, used_by_mapdl=False)
+
+        assert not result.valid
+        assert any(
+            "Port 50052 is already in use by another process" in error
+            for error in result.errors
+        )
 
 
 # ============================================================================
