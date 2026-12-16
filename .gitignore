@@ -47,6 +47,7 @@ doc/source/images/auto-generated/*
 .benchmarks/
 .coverage
 .pytest_cache/
+.pytest-tmp/
 .tox/
 *,cover
 coverage.xml

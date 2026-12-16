@@ -458,6 +458,36 @@ jobs:
           name: ${{ env.file_name }}.xml
           path: ./${{ env.file_name }}.xml
 
+      - name: "Collect, encrypt and upload MAPDL logs"
+        if: always()
+        env:
+          ENCRYPTION_KEY: ${{ secrets.LOG_ENCRYPTION_KEY }}
+          FILE_NAME: ${{ env.file_name }}
+        shell: bash
+        run: |
+          # The container writes as root with 0700 dirs, so read with sudo.
+          sudo find .pytest-tmp "${FILE_NAME}.jsonl" \( -name '*.err' -o -name '*.out' -o -name '*.jsonl' \) -type f -print0 2>/dev/null \
+            | sudo tar --null -czf "./logs-${FILE_NAME}.tgz" -T - || true
+          sudo chown "$(id -u):$(id -g)" "./logs-${FILE_NAME}.tgz" || true
+
+          if [ -f "./logs-${FILE_NAME}.tgz" ]; then
+            openssl enc -aes-256-cbc -salt -pbkdf2 \
+              -in ./logs-${FILE_NAME}.tgz \
+              -out ./logs-${FILE_NAME}.tgz.enc \
+              -pass env:ENCRYPTION_KEY
+            echo "To decrypt locally, use:"
+            echo "openssl enc -aes-256-cbc -d -pbkdf2 -in logs-${FILE_NAME}.tgz.enc -out logs-${FILE_NAME}.tgz -pass pass:YOUR_KEY"
+          else
+            echo "No log file found to encrypt"
+          fi
+
+      - name: "Upload encrypted logs to GitHub"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 #v7.0.2
+        with:
+          name: logs-${{ env.file_name }}-encrypted
+          path: ./logs-${{ env.file_name }}.tgz.enc
+
       - name: "Cleanup docker compose"
         if: always()
         working-directory: docker/testing

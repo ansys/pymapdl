@@ -108,7 +108,7 @@ uv pip install --python "${VENV_PATH}" -e ".[tests]" || exit 1
 
 # shellcheck disable=SC2086
 time xvfb-run -a "${VENV_PATH}/bin/pytest" \
-  --basetemp=/tmp/pytest-tmp \
+  --basetemp=.pytest-tmp \
   -v \
   ${PYTEST_ARGUMENTS}
 
