@@ -43,7 +43,7 @@ from ansys.mapdl.core.errors import (
 )
 
 from .environment import is_wsl
-from .models import LaunchConfig, ProcessInfo
+from .models import LaunchConfig, LaunchMode, ProcessInfo
 
 
 def check_process_is_alive(
@@ -346,16 +346,44 @@ def _startup_failure(
     if output_file:
         msg += f"\nMAPDL output was written to: {output_file}"
     stderr = _read_exited_std(*_create_queue_for_std(process.stderr))
-    error_class = MapdlDidNotStart
-    for marker, specific_class, hint in _STARTUP_FAILURE_HINTS:
-        if marker in stdout or marker in stderr:
-            error_class = specific_class
-            msg += f"\n\n{hint}"
-            break
-    error = error_class(msg)
+    error = _classify_failure(msg, stdout + stderr)
     error.stdout = "\n".join(stdout.splitlines()[-50:])
     error.stderr = "\n".join(stderr.splitlines()[-50:])
     return error
+
+
+def _exited_process_failure(
+    config: LaunchConfig, process_info: ProcessInfo
+) -> Optional[MapdlDidNotStart]:
+    """Return the classified error of a local gRPC MAPDL process that has exited, else ``None``."""
+    process = process_info.process
+    if process is None or config.launch_on_hpc or config.mode != LaunchMode.GRPC:
+        return None
+    exit_code = process.poll()
+    if exit_code is None:
+        return None
+    msg = (
+        f"MAPDL process died before the client connected, with exit code {exit_code}."
+        f"\nRun location: {config.run_location}"
+    )
+    output = ""
+    names = [".__tmp__.out", f"{config.jobname}0.err", f"{config.jobname}.err"]
+    paths = [os.path.join(config.run_location, name) for name in names]
+    for path in paths + [config.mapdl_output or ""]:
+        if os.path.isfile(path) and os.path.getsize(path):
+            with open(path, errors="replace") as file:
+                lines = file.readlines()
+            msg += f"\n\nLast lines of {path}:\n{''.join(lines[-50:])}"
+            output += "".join(lines)
+    return _classify_failure(msg, output)
+
+
+def _classify_failure(msg: str, output: str) -> MapdlDidNotStart:
+    """Return the startup error matching a known failure in ``output``."""
+    for marker, specific_class, hint in _STARTUP_FAILURE_HINTS:
+        if marker in output:
+            return specific_class(f"{msg}\n\n{hint}")
+    return MapdlDidNotStart(msg)
 
 
 _STARTUP_FAILURE_HINTS: List[Tuple[str, type[MapdlDidNotStart], str]] = [

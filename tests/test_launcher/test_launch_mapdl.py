@@ -22,10 +22,17 @@
 
 """Unit tests for launch_mapdl function in launcher.__init__ module."""
 
+import os
+import sys
 from unittest.mock import Mock, patch
 
 import pytest
 
+from ansys.mapdl.core.errors import (
+    MapdlConnectionError,
+    MapdlDidNotStart,
+    NotAvailableLicenses,
+)
 from ansys.mapdl.core.launcher import (
     ConfigurationError,
     LaunchConfig,
@@ -482,6 +489,123 @@ class TestUdsEnvVarInjection:
             launch_mapdl(exec_file="/path/to/mapdl")
 
         mock_makedirs.assert_called_once_with(uds_dir, exist_ok=True)
+
+
+class TestClientCreationFailure:
+    """A MAPDL process that dies before the client connects is named."""
+
+    def _launch(self, tmp_path, script, connect, **config_overrides):
+        config = TestLaunchMapdlOrchestration()._create_test_config(
+            run_location=str(tmp_path), timeout=30, **config_overrides
+        )
+        with (
+            patch("ansys.mapdl.core.launcher.resolve_launch_config") as mock_resolve,
+            patch("ansys.mapdl.core.launcher.validate_config") as mock_validate,
+            patch("ansys.mapdl.core.launcher.prepare_environment") as mock_prep_env,
+            patch(
+                "ansys.mapdl.core.launcher.process._generate_launch_command",
+                return_value=[sys.executable, "-c", script],
+            ),
+            patch("ansys.mapdl.core.launcher.process.is_wsl", return_value=True),
+            patch("ansys.mapdl.core.launcher.create_grpc_client", side_effect=connect),
+        ):
+            mock_resolve.return_value = config
+            mock_validate.return_value = ValidationResult(
+                valid=True, errors=[], warnings=[]
+            )
+            mock_prep_env.return_value = EnvironmentConfig(variables=dict(os.environ))
+            with pytest.raises(LaunchError) as exc_info:
+                launch_mapdl(exec_file="/path/to/mapdl")
+        return exc_info.value
+
+    def test_license_failure_after_startup_is_named(self, tmp_path):
+        script = (
+            "import sys, time; "
+            "open('file0.err', 'w').write('err file line'); "
+            "open('.__tmp__.out', 'w').write("
+            "' *** ERROR - ANSYS license not available.\\n' + 'statistics\\n' * 60 "
+            "+ 'END STATISTICS\\n'); "
+            "time.sleep(0.5); sys.exit(7)"
+        )
+
+        def connect(config, process_info):
+            process_info.process.wait(timeout=10)
+            raise MapdlConnectionError("The MAPDL process has died PID: 1.")
+
+        error = self._launch(tmp_path, script, connect)
+
+        assert type(error.__cause__) is NotAvailableLicenses
+        message = str(error)
+        assert message.startswith("Failed to create MAPDL client")
+        assert "The MAPDL process has died PID: 1." in message
+        assert "exit code 7" in message
+        assert "END STATISTICS" in message
+        assert "err file line" in message
+        assert "license is not available" in message
+
+    def test_mapdl_output_file_tail_is_reported(self, tmp_path):
+        output_file = tmp_path / "mapdl_output.txt"
+        script = (
+            "import sys, time; open('file.err', 'w').close(); "
+            "print('mapdl said goodbye', flush=True); time.sleep(0.5); sys.exit(2)"
+        )
+
+        def connect(config, process_info):
+            process_info.process.wait(timeout=10)
+            raise MapdlConnectionError("died")
+
+        error = self._launch(tmp_path, script, connect, mapdl_output=str(output_file))
+
+        assert type(error.__cause__) is MapdlDidNotStart
+        assert "exit code 2" in str(error)
+        assert "mapdl said goodbye" in str(error)
+
+    def test_alive_process_keeps_connection_error(self, tmp_path):
+        script = "import time; open('file.err', 'w').close(); time.sleep(30)"
+        original = MapdlConnectionError("cannot connect")
+
+        def connect(config, process_info):
+            self.process = process_info.process
+            raise original
+
+        try:
+            error = self._launch(tmp_path, script, connect)
+        finally:
+            self.process.kill()
+            self.process.wait()
+
+        assert error.__cause__ is original
+        assert str(error) == "Failed to create MAPDL client: cannot connect"
+
+    def test_hpc_launch_keeps_connection_error(self):
+        config = TestLaunchMapdlOrchestration()._create_test_config(launch_on_hpc=True)
+        original = MapdlConnectionError("cannot connect")
+        with (
+            patch(
+                "ansys.mapdl.core.launcher.resolve_launch_config", return_value=config
+            ),
+            patch(
+                "ansys.mapdl.core.launcher.validate_config",
+                return_value=ValidationResult(valid=True, errors=[], warnings=[]),
+            ),
+            patch(
+                "ansys.mapdl.core.launcher.prepare_environment",
+                return_value=EnvironmentConfig(variables={}),
+            ),
+            patch(
+                "ansys.mapdl.core.launcher.detect_slurm_environment",
+                return_value=False,
+            ),
+            patch(
+                "ansys.mapdl.core.launcher._launch_on_hpc_fn",
+                return_value=ProcessInfo(process=None, ip="10.0.0.1", port=50052),
+            ),
+            patch("ansys.mapdl.core.launcher.create_grpc_client", side_effect=original),
+            pytest.raises(LaunchError) as exc_info,
+        ):
+            launch_mapdl(exec_file="/path/to/mapdl", launch_on_hpc=True)
+
+        assert exc_info.value.__cause__ is original
 
 
 # ============================================================================

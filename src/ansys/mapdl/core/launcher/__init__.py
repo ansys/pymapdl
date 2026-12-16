@@ -66,7 +66,11 @@ from .hpc import (
 from .hpc import launch_on_hpc as _launch_on_hpc_fn
 from .models import LaunchConfig, LaunchMode, TransportMode
 from .network import get_process_at_port  # noqa: F401
-from .process import _create_queue_for_std, check_process_is_alive  # noqa: F401
+from .process import (  # noqa: F401
+    _create_queue_for_std,
+    _exited_process_failure,
+    check_process_is_alive,
+)
 from .process import launch_mapdl_process as _launch_mapdl_process
 from .validation import validate_config
 
@@ -793,7 +797,11 @@ def launch_mapdl(
             return create_grpc_client(config, process_info)
     except Exception as e:
         LOG.error(f"Client creation failed: {e}")
-        raise LaunchError(f"Failed to create MAPDL client: {e}") from e
+        message = f"Failed to create MAPDL client: {e}"
+        failure = _exited_process_failure(config, process_info)
+        if failure is not None:
+            raise LaunchError(f"{message}\n{failure}") from failure
+        raise LaunchError(message) from e
 
 
 def launch_mapdl_process(
