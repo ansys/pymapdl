@@ -24,6 +24,8 @@
 
 from collections import namedtuple
 import os
+from pathlib import Path
+import shutil
 import subprocess
 import time
 from typing import Dict, List
@@ -308,6 +310,33 @@ def restart_mapdl(mapdl: Mapdl, test_name: str = "") -> Mapdl:
         LOG.info("Successfully relaunched/re-connected to MAPDL")
 
     return mapdl
+
+
+def handle_dead_mapdl(mapdl, previous_test, state, relaunch=restart_mapdl):
+    """Save crash files and relaunch a dead MAPDL at most once per session.
+
+    Returns the setup-failure message, or ``None`` when MAPDL is alive.
+    ``state`` is a dict owned by the caller that lives for the whole session.
+    """
+    if not mapdl.exited and mapdl.is_alive:
+        return None
+
+    state["deaths"] = state.get("deaths", 0) + 1
+    run_dir = Path(mapdl.directory)
+    crash_dir = run_dir / f"crash-{state['deaths']}"
+    crash_dir.mkdir(exist_ok=True)
+    for pattern in ("*.err", "*.out"):
+        for file in run_dir.glob(pattern):
+            shutil.copy2(file, crash_dir)
+
+    if state.get("relaunched"):
+        return f"MAPDL died again after {previous_test}; not relaunching"
+
+    state["relaunched"] = (
+        True  # set first: a relaunch that raises still uses the one try
+    )
+    relaunch(mapdl, previous_test)
+    return f"MAPDL died after {previous_test}; relaunched (1/1 this session)"
 
 
 def make_sure_not_instances_are_left_open(valid_ports: List) -> None:

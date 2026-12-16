@@ -39,6 +39,7 @@ from common import (
     debug_testing,
     get_details_of_elements,
     get_details_of_nodes,
+    handle_dead_mapdl,
     has_dpf,
     has_grpc,
     is_on_ci,
@@ -559,17 +560,28 @@ def restore_connection(mapdl) -> None:
         mapdl.reconnect_to_mapdl()
 
 
+# Session-wide memory for 'handle_dead_mapdl': last mapdl test run and relaunch count.
+_previous_test = "<no previous test>"
+_dead_mapdl_state: dict = {}
+
+
 @pytest.fixture(autouse=True, scope="function")
 def run_before_and_after_tests(
     request: pytest.FixtureRequest,
 ) -> Generator[None, None, None]:
     """Fixture to execute asserts before and after a test is run on DEBUG mode"""
+    global _previous_test
 
     if "mapdl" not in request.fixturenames:
         yield  # test doesn't use mapdl — skip everything
         return
 
     mapdl = request.getfixturevalue("mapdl")  # get the mapdl fixture
+
+    if START_INSTANCE and ON_LOCAL:
+        message = handle_dead_mapdl(mapdl, _previous_test, _dead_mapdl_state)
+        if message:
+            pytest.fail(message, pytrace=False)
 
     # Always verify clean state before any test that uses mapdl, regardless of
     # DEBUG_TESTING — prevents silent state leaks (mute, non-interactive,
@@ -602,6 +614,7 @@ def run_before_and_after_tests(
 
     yield  # this is where the testing happens
 
+    _previous_test = request.node.nodeid
     # Hand the shared instance back usable: a test that called 'exit()' released
     # the channel, which does not stop MAPDL. Repair it here rather than at the
     # start of the next test, so that nothing leaks across the boundary.
