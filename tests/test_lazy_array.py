@@ -565,11 +565,22 @@ def _mock_grpc_mapdl_for_exit():
 def test_exit_forgets_lazy_parameters_when_mapdl_died():
     """A dead MAPDL during lazy-array cleanup must not stop exit()."""
     mapdl = _mock_grpc_mapdl_for_exit()
-    mapdl.run.side_effect = MapdlExitedError("x")
+
+    def _dead_server(*args, **kwargs):
+        # Like 'run()' and 'protect_grpc': flag the instance, then raise.
+        mapdl._exited = True
+        raise MapdlExitedError("MAPDL died")
+
+    mapdl.run.side_effect = _dead_server
+    exited_at_release = []
+    mapdl._release_resources.side_effect = lambda **kwargs: exited_at_release.append(
+        mapdl._exited
+    )
 
     mapdl.exit(force=True)
 
-    mapdl._release_resources.assert_called_once()
+    # '_release_resources' does nothing when '_exited' is already set.
+    assert exited_at_release == [False]
     assert not mapdl._lazy_array_parameters
 
 
