@@ -285,6 +285,44 @@ class _GrpcProcessMixin(_GrpcMixinBase):
         """
         return self._is_alive_subprocess()
 
+    def _wait_for_process_exit(
+        self, timeout: float = 2.0, interval: float = 0.1
+    ) -> bool | None:
+        """Check whether the MAPDL process has exited, waiting a little for it.
+
+        When MAPDL aborts, the gRPC channel can break slightly before its
+        process ends, so a process that is still running is checked again
+        until ``timeout``. The process counts as exited when the stored
+        process handle and the cached process IDs (see :meth:`_cache_pids`)
+        are no longer running. Neither the MAPDL server nor the gRPC channel
+        is queried.
+
+        Parameters
+        ----------
+        timeout : float, default: 2.0
+            Maximum time in seconds to wait for a running process to exit.
+        interval : float, default: 0.1
+            Time in seconds between checks.
+
+        Returns
+        -------
+        bool or None
+            ``True`` if the MAPDL process has exited, ``False`` if it is still
+            running after ``timeout``, and ``None`` if PyMAPDL has no process
+            handle or process ID to check (for example, when it connected to
+            an instance that it did not launch).
+        """
+        deadline = time.monotonic() + timeout
+        while True:
+            handle_alive = self._is_alive_subprocess()
+            if handle_alive is None and not self._pids:
+                return None
+            if not handle_alive and not self._find_processes_from_cached_pids():
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(interval)
+
     def _get_process_exit_signal(self) -> Optional[int]:
         """Return the POSIX signal number that terminated the MAPDL process.
 

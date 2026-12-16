@@ -192,9 +192,19 @@ class _GrpcLifecycleMixin(_GrpcMixinBase):
         """Exit MAPDL and remove the lock file in `path`"""
         # This cannot/should not be faked
         if self._local:
-            self._cache_pids()  # Recache processes
+            # The PID-based cleanup must run even if refreshing the PIDs or
+            # asking the server to exit fails.
+            previous_pids = list(getattr(self, "_pids", []) or [])
+            try:
+                self._cache_pids()  # Recache processes
+            except Exception as e:
+                self._log.debug("Error during _cache_pids: %s", e)
+                self._pids = previous_pids
 
-            self._exit_mapdl_server()
+            try:
+                self._exit_mapdl_server()
+            except Exception as e:
+                self._log.debug("Error during _exit_mapdl_server: %s", e)
 
             self._close_process()
 

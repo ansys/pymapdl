@@ -23,7 +23,9 @@
 """Liveness checks, in-flight call tracking and control requests."""
 
 from contextlib import contextmanager
-from typing import Optional
+import sys
+import threading
+from typing import Any, List, Optional
 
 from ansys.api.mapdl.v0 import ansys_kernel_pb2 as anskernel
 from ansys.api.mapdl.v0 import mapdl_pb2 as pb_types
@@ -37,6 +39,10 @@ from ansys.mapdl.core.errors import (
 )
 
 from . import _GrpcMixinBase
+
+# Seconds added to the gRPC deadline of 'Ctrl("EXIT")' to get the wall-clock
+# bound enforced by 'MapdlGrpc._ctrl_exit'.
+CTRL_EXIT_HARD_TIMEOUT_BUFFER_S = 3.0
 
 
 class _GrpcHealthMixin(_GrpcMixinBase):
@@ -346,14 +352,88 @@ class _GrpcHealthMixin(_GrpcMixinBase):
 
         # handle socket closing upon exit
         if cmd.lower() == "exit":
-            try:
-                # this always returns an error as the connection is closed
-                self._stub.Ctrl(request, timeout=timeout)
-            except (_InactiveRpcError, _MultiThreadedRendezvous):
-                pass
+            self._ctrl_exit(request, timeout)
             return
 
         resp = self._stub.Ctrl(request, timeout=timeout)
 
         if hasattr(resp, "response"):
             return resp.response
+
+    def _ctrl_exit(self, request: Any, timeout: Optional[float]) -> None:
+        """Send ``Ctrl("EXIT")`` without letting a dead server hang the caller.
+
+        The server dies while handling this request, so the call is expected
+        to fail with a gRPC error, which is ignored. On some local transports
+        (observed with WNUA on Windows), gRPC does not honor the per-call
+        ``timeout`` once the server process dies, and the blocking call never
+        returns. To bound the wait, the call runs in a daemon thread that is
+        joined with a wall-clock timeout. If the thread is still running
+        afterward, it is abandoned and the PID-based process cleanup takes
+        over. For a remote instance there is no PID-based cleanup, so the
+        remote server might still be running.
+
+        During interpreter finalization, new threads cannot be started, so the
+        call is sent directly and is only bounded by the gRPC ``timeout``.
+
+        Parameters
+        ----------
+        request : CtrlRequest
+            The ``EXIT`` control request.
+        timeout : float, optional
+            gRPC deadline for the call. The wall-clock bound is this value
+            plus ``CTRL_EXIT_HARD_TIMEOUT_BUFFER_S``, or
+            ``CTRL_EXIT_HARD_TIMEOUT_BUFFER_S`` when ``None``.
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        Exception
+            Any error from the call other than the expected gRPC errors.
+        """
+        stub = self._stub
+        if stub is None:
+            raise MapdlRuntimeError("MAPDL stub not initialized")
+
+        if sys.is_finalizing():
+            # New threads cannot be started during interpreter shutdown, which
+            # is when '__del__' may run. Fall back to the direct call.
+            try:
+                stub.Ctrl(request, timeout=timeout)
+            except (_InactiveRpcError, _MultiThreadedRendezvous):
+                pass
+            return
+
+        errors: List[BaseException] = []
+
+        def _call() -> None:
+            try:
+                stub.Ctrl(request, timeout=timeout)
+            except (_InactiveRpcError, _MultiThreadedRendezvous):
+                pass
+            except BaseException as exc:  # re-raised in the calling thread
+                errors.append(exc)
+
+        hard_timeout = (timeout or 0.0) + CTRL_EXIT_HARD_TIMEOUT_BUFFER_S
+        thread = threading.Thread(target=_call, name="pymapdl-ctrl-exit", daemon=True)
+        thread.start()
+        thread.join(hard_timeout)
+
+        if thread.is_alive():
+            if self._local:
+                consequence = "continuing with process cleanup"
+            else:
+                consequence = "the remote MAPDL server might still be running"
+            self._log.warning(
+                "Ctrl('EXIT') did not return within %.1f s. Abandoning the "
+                "call; %s.",
+                hard_timeout,
+                consequence,
+            )
+            return
+
+        if errors:
+            raise errors[0]

@@ -20,6 +20,7 @@ jobs:
       packages: read  # Needed to pull Docker images from GitHub packages
     with:
       builder: linkcheck
+      upload-logs: true
       build_pdf: false
       build_cheatsheet: false
       use_cache_examples: false
@@ -29,6 +30,7 @@ jobs:
       license-server: ${{ secrets.LICENSE_SERVER }}
       username: ${{ github.actor }}
       password: ${{ secrets.GITHUB_TOKEN }}
+      log-encryption-key: ${{ secrets.LOG_ENCRYPTION_KEY }}
 
   notify:
     name: "Notify failed build"
@@ -39,7 +41,7 @@ jobs:
       issues: write  # Needed to create issues on linkcheck failures
     steps:
       - name: "Open issue"
-        uses: jayqi/failed-build-issue-action@940568ce50eeef3f31a920614cefcc6102d2f930 #v1.3.0
+        uses: jayqi/failed-build-issue-action@20c082d7b8ad9e32464211b83fe07b1175164335 #v1.4.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           title-template: "Failed scheduled linkcheck 🔗 build"

@@ -638,8 +638,13 @@ class PostProcessing:
             nodes_ids = self._mapdl.get_array("NODE", item1="NLIST")
             nodes_loc = self._mapdl.mesh.nodes
 
-            # select elements of those nodes, then their nodes to avoid a segfault
-            self._mapdl.esln("S", 0, return_mapdl_output=True)
+            # keep selected elements touching a selected node, then their nodes to avoid a segfault
+            self._mapdl.esln("R", 0, return_mapdl_output=True)
+            if not self._mapdl.get_value("ELEM", 0, "COUNT"):
+                raise MapdlRuntimeError(
+                    "No selected element is attached to a selected node, "
+                    "so there is nothing to plot."
+                )
             self._mapdl.nsle("A", "all", return_mapdl_output=True)
 
             all_scalars = np.zeros(mask.size)
