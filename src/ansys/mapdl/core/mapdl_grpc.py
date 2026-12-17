@@ -1043,15 +1043,17 @@ class MapdlGrpc(MapdlBase):
         monitor_exception: dict = {"error": None}
 
         def monitor_mapdl_alive() -> None:
-            """Background thread: poll MAPDL process liveness every 0.5 s.
-
-            Only active for local launches where both ``_mapdl_process`` and
-            ``_path`` are set.  Uses direct process-status checks rather than
-            PID existence to avoid PID-reuse false-positives on Windows.
-            Supports both ``subprocess.Popen`` and ``psutil.Process`` handles.
-            """
+            """Poll the local MAPDL process every 0.5 s and stop connecting once it has died."""
             try:
                 while not monitor_stop_event.is_set():
+                    if (
+                        launched_process is not None
+                        and (exit_code := launched_process.poll()) is not None
+                    ):
+                        raise MapdlConnectionError(
+                            f"The MAPDL process has died (PID: {launched_process.pid}, "
+                            f"exit code {exit_code}) before PyMAPDL could connect to it."
+                        )
                     if self._local and self._mapdl_process and self._path:
                         try:
                             process_alive = self._check_process_handle(
@@ -1081,9 +1083,15 @@ class MapdlGrpc(MapdlBase):
                 monitor_exception["error"] = exc
                 monitor_stop_event.set()
 
-        # Only start monitoring for local instances with a process handle and path.
+        launched_process = (
+            self._mapdl_process
+            if self._local and isinstance(self._mapdl_process, subprocess.Popen)
+            else None
+        )
         monitor_thread = None
-        if self._local and self._mapdl_process and self._path:
+        if launched_process is not None or (
+            self._local and self._mapdl_process and self._path
+        ):
             monitor_thread = threading.Thread(target=monitor_mapdl_alive, daemon=True)
             monitor_thread.start()
             self._log.debug("Started MAPDL monitoring thread")

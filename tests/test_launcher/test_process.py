@@ -603,7 +603,9 @@ class TestWaitForProcessReady:
 
         mock_wait_dir.assert_called_once()
         mock_wait_err.assert_called_once()
-        mock_grpc.assert_called_once_with(mock_queue, 10)
+        mock_grpc.assert_called_once()
+        assert mock_grpc.call_args.args[:2] == (mock_queue, 10)
+        assert callable(mock_grpc.call_args.args[2])
         # The startup reader thread must be attached to the process so
         # downstream teardown logic can join it.
         assert mock_process._startup_stdout_thread is mock_thread
@@ -613,6 +615,7 @@ class TestWaitForProcessReady:
         mock_process = Mock()
         mock_process.poll.return_value = 1
         mock_process.stdout = None
+        mock_process.stderr = None
 
         with pytest.raises(MapdlDidNotStart) as exc_info:
             process.wait_for_process_ready(
