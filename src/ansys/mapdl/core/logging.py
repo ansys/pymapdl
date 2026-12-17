@@ -103,14 +103,34 @@ Every time an instance of :class:`Mapdl <ansys.mapdl.core.mapdl.MapdlBase>` is
 created, a logger is created and stored in two places:
 
 * ``MapdlBase._log``. For backward compatibility.
-* ``LOG._instances``. This field is a ``dict`` where the key is the name of the
-  created logger.
+* ``LOG._instances``. This field is a ``weakref.WeakValueDictionary`` where the
+  key is the name of the created logger. Entries are removed automatically
+  once nothing but the instance itself keeps its logger alive (see
+  *Resource cleanup* below), so this registry never grows without bound over
+  the life of a process.
 
-These instance loggers inheritate the ``pymapdl_global`` output handlers and
-logging level unless otherwise specified.  The way this logger works is very
-similar to the global logger.  You can add a file handler if you wish using
-:func:`log_to_file() <PymapdlCustomAdapter.log_to_file>` or change the log level
-using :func:`logger.Logging.setLevel`.
+Internally, each instance logger is a true child of ``pymapdl_global`` in the
+standard ``logging`` hierarchy (its ``logging.Logger.name`` looks like
+``pymapdl_global.GRPC_127_0_0_1_50056``, with dots in the instance name
+sanitized to underscores so they don't fragment the hierarchy). Unlike a
+regular child logger, it does **not** propagate records up to
+``pymapdl_global`` (``propagate=False``); instead, it has an internal
+:class:`GlobalForwardingHandler` that looks up ``pymapdl_global``'s *current*
+handlers live, at emit time, and forwards each record to them exactly once.
+This gives you a unified sink with no duplicate log lines, and it also means
+handlers added to ``LOG`` *after* an instance logger already exists (for
+example, a later call to ``LOG.log_to_file(...)``) still reach that instance
+retroactively.
+
+Unless you explicitly set a level on an instance logger, its level stays at
+``NOTSET`` so it cascades from ``pymapdl_global`` via
+``logging.Logger.getEffectiveLevel()``: calling ``LOG.setLevel(...)`` after
+instances already exist changes their effective level too, with no extra
+bookkeeping needed. You can still override a specific instance's own level
+(:func:`logger.Logging.setLevel <PymapdlCustomAdapter.setLevel>`) or attach an
+extra, instance-only handler (:func:`log_to_file()
+<PymapdlCustomAdapter.log_to_file>`, :func:`log_to_stdout()
+<PymapdlCustomAdapter.log_to_stdout>`) without affecting any other instance.
 
 You can use this logger like this:
 
@@ -122,6 +142,19 @@ You can use this logger like this:
     INFO - GRPC_127.0.0.1:50056 -  <ipython-input-19-f09bb2d8785c> - <module> - This is a useful message
 
 
+Resource cleanup
+~~~~~~~~~~~~~~~~
+Calling :func:`mapdl.exit() <ansys.mapdl.core.mapdl.MapdlBase.exit>` eagerly
+closes any handler this instance owns exclusively (for example, its own file
+handler) and immediately deregisters its logger from both ``LOG._instances``
+and Python's own, otherwise-permanent ``logging.Logger.manager.loggerDict``.
+
+If an instance is never explicitly exited (dropped by a fixture, an exception
+during setup, and so on), a :func:`weakref.finalize` callback attached to its
+logger performs the same cleanup once the instance (and its logger adapter)
+are actually garbage collected, so long-running processes that create many
+short-lived instances do not leak loggers, handlers, or file descriptors.
+
 
 Other loggers
 ~~~~~~~~~~~~~
@@ -130,10 +163,10 @@ you would do in any other script.  There shall no be conflicts between
 these loggers.
 """
 
-from copy import copy
 from datetime import datetime
 import logging
 import sys
+import threading
 from types import TracebackType
 from typing import (
     TYPE_CHECKING,
@@ -151,6 +184,12 @@ import weakref
 
 if TYPE_CHECKING:  # pragma: no cover
     from ansys.mapdl.core.mapdl import MapdlBase
+
+# Guards ``Logger._instances`` and ``loggerDict`` mutations, which can run
+# concurrently with ``weakref.finalize`` callbacks. Reentrant because
+# replacing a ``_instances`` entry can trigger the old value's finalizer
+# synchronously on the same thread.
+_registry_lock = threading.RLock()
 
 ## Default configuration
 LOG_LEVEL = logging.DEBUG
@@ -205,9 +244,15 @@ class PymapdlCustomAdapter(logging.LoggerAdapter):
     to once.
     """
 
-    level = None  # This is maintained for compatibility with ``supress_logging``, but it does nothing.
     file_handler: Optional[logging.FileHandler] = None
     std_out_handler: Optional[logging.StreamHandler] = None
+    # Eager cleanup must call this finalizer (not ``_finalize_child_logger``
+    # directly) so the callback cannot fire again from GC against a different
+    # logger that reused the same name.
+    _finalizer: Optional["weakref.finalize"] = None
+    # Level in effect before ``supress_logging`` temporarily set CRITICAL;
+    # ``None`` when no suppression is in progress.
+    _suppressed_from_level: Optional[int] = None
 
     def __init__(self, logger: logging.Logger, extra: Optional["MapdlBase"] = None):
         self.logger = logger
@@ -224,6 +269,25 @@ class PymapdlCustomAdapter(logging.LoggerAdapter):
         if self.extra is not None:
             kwargs["extra"]["instance_name"] = self.extra.name  # type: ignore[union-attr,attr-defined]
         return msg, kwargs
+
+    @property
+    def level(self) -> int:
+        """Current logging level explicitly set on the underlying logger.
+
+        Unlike a plain attribute snapshotted at some point in time, this
+        always reflects the live value of ``self.logger.level``. In
+        particular, when the instance logger itself has no explicit level
+        set (that is, it is left at ``logging.NOTSET`` so it cascades from
+        ``pymapdl_global`` via ``getEffectiveLevel()``), this returns
+        ``logging.NOTSET`` (``0``) rather than the resolved effective level.
+        This is what keeps callers like
+        :func:`ansys.mapdl.core.misc.supress_logging` (which reads this
+        value to later restore it through :func:`setLevel`) from
+        accidentally pinning a cascading instance to a fixed numeric level:
+        restoring ``logging.NOTSET`` puts it back into cascading mode
+        instead. It is never ``None``, which keeps ``setLevel`` calls safe.
+        """
+        return self.logger.level
 
     def log_to_file(
         self, filename: str = FILE_NAME, level: LOG_LEVEL_TYPE = LOG_LEVEL
@@ -262,7 +326,6 @@ class PymapdlCustomAdapter(logging.LoggerAdapter):
         self.logger.setLevel(level)
         for each_handler in self.logger.handlers:
             each_handler.setLevel(level)
-        self.level = level
 
 
 class PymapdlPercentStyle(logging.PercentStyle):
@@ -320,6 +383,107 @@ class InstanceFilter(logging.Filter):
         return True
 
 
+def _sanitize_logger_segment(name: str) -> str:
+    """Make ``name`` safe to use as a single ``logging`` hierarchy segment.
+
+    ``Mapdl`` instance names often embed dots, for example
+    ``GRPC_127.0.0.1:50052``. Since ``logging`` treats every ``.`` as a
+    hierarchy level, such a name would create extra ``PlaceHolder`` entries
+    instead of a single direct child of ``pymapdl_global``. Only the
+    underlying ``logging.Logger`` name changes; ``instance_name`` in log
+    messages is unaffected.
+    """
+    return name.replace(".", "_")
+
+
+def _finalize_child_logger(
+    full_name: str,
+    name_key: Optional[str],
+    registry: "weakref.WeakValueDictionary[str, Any]",
+) -> None:
+    """Release a child logger's own handlers and its stdlib registry entry.
+
+    Registered via ``weakref.finalize`` against the object stored in
+    ``Logger._instances``. It takes no reference to the ``Logger`` singleton,
+    only plain names and the registry, so it cannot keep anything alive.
+
+    Only handlers the logger owns (its ``file_handler``/``std_out_handler``)
+    are closed. Any other handler is only detached, so a shared stream is
+    not closed for other users.
+    """
+    with _registry_lock:
+        manager = logging.Logger.manager
+        child = manager.loggerDict.get(full_name)
+        if isinstance(child, logging.Logger):
+            owned_handlers = {
+                handler
+                for handler in (
+                    getattr(child, "file_handler", None),
+                    getattr(child, "std_out_handler", None),
+                )
+                if handler is not None
+            }
+            for handler in list(child.handlers):
+                if handler in owned_handlers:
+                    try:
+                        handler.close()
+                    except (OSError, ValueError):  # pragma: no cover
+                        pass
+                child.removeHandler(handler)
+            manager.loggerDict.pop(full_name, None)
+        if name_key is not None:
+            registry.pop(name_key, None)
+
+
+class GlobalForwardingHandler(logging.Handler):
+    """Forwards records to whichever handlers ``pymapdl_global`` currently owns.
+
+    Every instance logger is a ``logging`` child of ``pymapdl_global`` with
+    ``propagate`` disabled. This handler is attached to it and looks up the
+    handlers at emit time, so that:
+
+    * A record is emitted once per target handler.
+    * Handlers added to ``pymapdl_global`` later (for example with
+      :meth:`Logger.log_to_file`) still reach existing instance loggers.
+    * Closing an instance's own handlers never touches the global ones.
+
+    A record reaching :meth:`emit` has already passed the originating
+    logger's effective level. ``pymapdl_global``'s own handlers receive it
+    without a handler-level check, so ``launch_mapdl(loglevel="DEBUG")``
+    overrides the global handlers' default level. Handlers on ancestors of
+    ``pymapdl_global`` (such as the root logger's, for example ``caplog``)
+    are user-owned, so they are only called when ``record.levelno`` reaches
+    their own level, as with standard propagation.
+    """
+
+    def __init__(self, global_logger: logging.Logger):
+        super().__init__()
+        self._global_logger_ref = weakref.ref(global_logger)
+        # ``fake_record()``-style tests format using the first handler on an
+        # instance logger, which is always this one.
+        self.setFormatter(PymapdlFormatter())
+
+    def emit(self, record: logging.LogRecord) -> None:
+        global_logger = self._global_logger_ref()
+        if global_logger is None:  # pragma: no cover
+            return
+        logger: Optional[logging.Logger] = global_logger
+        while logger is not None:
+            is_global = logger is global_logger
+            for handler in logger.handlers:
+                if handler is self:  # pragma: no cover
+                    continue
+                if not is_global and record.levelno < handler.level:
+                    continue
+                try:
+                    handler.handle(record)
+                except Exception:  # pragma: no cover
+                    self.handleError(record)
+            if not logger.propagate:
+                break
+            logger = logger.parent
+
+
 class Logger:
     """Logger used for each PyMAPDL session.
 
@@ -361,7 +525,8 @@ class Logger:
     file_handler: Optional[logging.FileHandler] = None
     std_out_handler: Optional[logging.StreamHandler] = None
     _level = logging.DEBUG
-    _instances: Dict[str, Any] = {}
+    # Instance loggers are dropped automatically once unreferenced.
+    _instances: "weakref.WeakValueDictionary[str, Any]" = weakref.WeakValueDictionary()
 
     def __init__(
         self,
@@ -463,76 +628,30 @@ class Logger:
     def _make_child_logger(
         self, logger_name: str, level: Optional[LOG_LEVEL_TYPE]
     ) -> logging.Logger:
-        """Create a child logger.
+        """Create (or fetch) a ``logging`` child of ``pymapdl_global``.
 
-        Uses ``getChild`` or copying attributes between ``pymapdl_global``
-        logger and the new one.
+        The child carries no handler copies. It gets a single
+        :class:`GlobalForwardingHandler`, and ``propagate`` is disabled so
+        records are not delivered twice.
         """
-        logger = logging.getLogger(logger_name)
+        full_name = f"{self.logger.name}.{_sanitize_logger_segment(logger_name)}"
+        logger = logging.getLogger(full_name)
         logger.std_out_handler = None  # type: ignore[attr-defined]
         logger.file_handler = None  # type: ignore[attr-defined]
+        logger.propagate = False
 
-        if self.logger.hasHandlers():
-            for each_handler in self.logger.handlers:
-                new_handler = _copy_handler(each_handler)
-                if each_handler == self.file_handler:
-                    logger.file_handler = new_handler  # type: ignore[attr-defined]
-                elif each_handler == self.std_out_handler:
-                    logger.std_out_handler = new_handler  # type: ignore[attr-defined]
-
-                if level:
-                    # The logger handlers are copied and changed the loglevel is
-                    # the specified log level is lower than the one of the
-                    # global.
-                    if isinstance(level, str):
-                        new_loglevel = string_to_loglevel[
-                            cast(LOG_LEVEL_STRING_TYPE, level.upper())
-                        ]
-                    elif isinstance(level, int):  # pragma: no cover
-                        new_loglevel = level
-
-                    if each_handler.level > new_loglevel:
-                        new_handler.setLevel(level)
-
-                logger.addHandler(new_handler)
+        if not any(isinstance(h, GlobalForwardingHandler) for h in logger.handlers):
+            logger.addHandler(GlobalForwardingHandler(self.logger))
 
         if level:
             if isinstance(level, str):
                 level = string_to_loglevel[cast(LOG_LEVEL_STRING_TYPE, level.upper())]
             logger.setLevel(level)
-
         else:
-            logger.setLevel(self.logger.level)
+            # NOTSET cascades the level from ``pymapdl_global``.
+            logger.setLevel(logging.NOTSET)
 
-        logger.propagate = True
         return logger
-
-    def add_child_logger(
-        self, logger_name: str, level: Optional[LOG_LEVEL_TYPE] = None
-    ):
-        """Add a child logger to the main logger.
-
-        This logger is more general than an instance logger which is designed to
-        track the state of the MAPDL instances.
-
-        If the logging level is in the arguments, a new logger with a reference
-        to the ``_global`` logger handlers is created instead of a child.
-
-        Parameters
-        ----------
-        logger_name : str
-            Name of the logger.
-        level : str or int, optional
-            Level of logging
-
-        Returns
-        -------
-        logging.logger
-            Logger class.
-        """
-        name = self.logger.name + "." + logger_name
-        self._instances[name] = self._make_child_logger(name, level)
-        return self._instances[name]
 
     def _add_mapdl_instance_logger(
         self,
@@ -541,16 +660,24 @@ class Logger:
         level: Optional[LOG_LEVEL_TYPE],
     ) -> logging.Logger:
         if isinstance(name, str):
-            instance_logger = PymapdlCustomAdapter(
-                self._make_child_logger(name, level), mapdl_instance
-            )
+            logger_name = name
         elif not name:  # pragma: no cover
-            instance_logger = PymapdlCustomAdapter(
-                self._make_child_logger("NO_NAMED_YET", level), mapdl_instance
-            )
+            logger_name = "NO_NAMED_YET"
         else:
             raise ValueError("You can only input 'str' classes to this method.")
 
+        child_logger = self._make_child_logger(logger_name, level)
+        instance_logger = PymapdlCustomAdapter(child_logger, mapdl_instance)
+
+        # Eager cleanup calls this finalizer (see ``_finalizer``) so it can
+        # never fire again later against a logger reusing the same name.
+        instance_logger._finalizer = weakref.finalize(
+            instance_logger,
+            _finalize_child_logger,
+            child_logger.name,
+            name if isinstance(name, str) else logger_name,
+            self._instances,
+        )
         return instance_logger
 
     def add_instance_logger(
@@ -585,15 +712,19 @@ class Logger:
         Exception
             You can only input strings as ``name`` to this method.
         """
-        count_ = 0
-        new_name = name
-        while new_name in logging.root.manager.__dict__.keys():
-            count_ += 1
-            new_name = name + "_" + str(count_)
+        with _registry_lock:
+            count_ = 0
+            new_name = name
+            full_name = f"{self.logger.name}.{_sanitize_logger_segment(new_name)}"
+            while full_name in logging.Logger.manager.loggerDict:
+                count_ += 1
+                new_name = name + "_" + str(count_)
+                full_name = f"{self.logger.name}.{_sanitize_logger_segment(new_name)}"
 
-        self._instances[new_name] = self._add_mapdl_instance_logger(
-            new_name, mapdl_instance, level
-        )
+            instance_logger = self._add_mapdl_instance_logger(
+                new_name, mapdl_instance, level
+            )
+            self._instances[new_name] = instance_logger
         return self._instances[new_name]
 
     def __getitem__(self, key: str):
@@ -619,43 +750,6 @@ class Logger:
             )
 
         sys.excepthook = handle_exception
-
-
-def _copy_handler(handler: logging.Handler) -> logging.Handler:
-    """Copy a handler so that closing the copy leaves the original usable.
-
-    A shallow copy of a :class:`logging.FileHandler` shares the open file
-    object with the original handler. Closing the copy (for example when a
-    MAPDL instance exits and cleans up its logger) would then also close the
-    stream of the global logger and of every other instance logger, and any
-    later record raises ``ValueError: I/O operation on closed file``.
-
-    Each file handler copy therefore opens its own stream on the same file
-    (only if the original one is open) and gets its own lock. The copy always
-    appends, so it never truncates the file that the original handler is
-    writing to.
-
-    Parameters
-    ----------
-    handler : logging.Handler
-        Handler to copy.
-
-    Returns
-    -------
-    logging.Handler
-        Copy of ``handler``. If ``handler`` is a :class:`logging.FileHandler`,
-        the copy does not share its stream.
-    """
-    new_handler = copy(handler)
-    if isinstance(new_handler, logging.FileHandler):
-        new_handler.createLock()
-        new_handler.mode = new_handler.mode.replace("w", "a")
-        if handler.stream is None:  # type: ignore[attr-defined]
-            # Delayed handler: let ``logging`` open the stream when needed.
-            new_handler.stream = None  # type: ignore[assignment]
-        else:
-            new_handler.stream = new_handler._open()
-    return new_handler
 
 
 def addfile_handler(
