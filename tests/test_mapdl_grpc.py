@@ -1323,7 +1323,7 @@ class TestFailedConstruction:
 
         result = subprocess.run(
             [sys.executable, "-c", child], capture_output=True, text=True, timeout=60
-        )
+        )  # nosec B603
 
         assert "failed as expected" in result.stdout, result.stderr
 
