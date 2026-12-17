@@ -31,6 +31,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from ansys.mapdl.core.errors import (
+    IncorrectMPIConfigurationError,
     LicenseServerConnectionError,
     MapdlConnectionError,
     MapdlDidNotStart,
@@ -61,6 +62,11 @@ except ImportError:
 
 
 TIMEOUT = 60
+SPECIFIC_CAUSES = (
+    NotAvailableLicenses,
+    IncorrectMPIConfigurationError,
+    LicenseServerConnectionError,
+)
 
 
 def _test_config(**overrides):
@@ -569,7 +575,7 @@ class TestClientCreationFailure:
 
         error = self._launch(tmp_path, script, connect)
 
-        assert type(error.__cause__) is NotAvailableLicenses
+        assert isinstance(error.__cause__, NotAvailableLicenses)
         message = str(error)
         assert message.startswith("Failed to create MAPDL client")
         assert "The MAPDL process has died PID: 1." in message
@@ -591,7 +597,8 @@ class TestClientCreationFailure:
 
         error = self._launch(tmp_path, script, connect, mapdl_output=str(output_file))
 
-        assert type(error.__cause__) is MapdlDidNotStart
+        assert isinstance(error.__cause__, MapdlDidNotStart)
+        assert not isinstance(error.__cause__, SPECIFIC_CAUSES)
         assert "exit code 2" in str(error)
         assert "mapdl said goodbye" in str(error)
 
@@ -615,7 +622,8 @@ class TestClientCreationFailure:
         mock_checker.return_value.start.assert_called_once_with()
         mock_checker.return_value.wait.assert_called_once_with(timeout=5)
         assert mock_checker.return_value.stop is True
-        assert type(error.__cause__) is MapdlDidNotStart
+        assert isinstance(error.__cause__, MapdlDidNotStart)
+        assert not isinstance(error.__cause__, SPECIFIC_CAUSES)
         message = str(error)
         assert message.startswith("Failed to create MAPDL client: died")
         assert "exit code 2" in message
@@ -687,7 +695,7 @@ class TestClientCreationFailure:
         error = self._launch(tmp_path, script, create_grpc_client, port=port)
 
         assert time.time() - start < TIMEOUT / 2
-        assert type(error.__cause__) is NotAvailableLicenses
+        assert isinstance(error.__cause__, NotAvailableLicenses)
         assert "exit code 7" in str(error)
 
 

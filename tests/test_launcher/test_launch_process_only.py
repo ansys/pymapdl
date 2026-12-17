@@ -53,6 +53,11 @@ from ansys.mapdl.core.launcher.models import (
 
 
 TIMEOUT = 60
+SPECIFIC_CAUSES = (
+    NotAvailableLicenses,
+    IncorrectMPIConfigurationError,
+    LicenseServerConnectionError,
+)
 
 
 def _test_config(**overrides):
@@ -555,7 +560,8 @@ class TestStartupFailure:
 
         assert isinstance(error, MapdlDidNotStart)
         assert isinstance(error, RuntimeError)
-        assert type(error.__cause__) is MapdlDidNotStart
+        assert isinstance(error.__cause__, MapdlDidNotStart)
+        assert not isinstance(error.__cause__, SPECIFIC_CAUSES)
         message = str(error)
         assert message.startswith("Failed to launch MAPDL")
         assert " ".join(cmd) in message
@@ -620,7 +626,7 @@ class TestStartupFailure:
 
         error, elapsed = _failed_launch(tmp_path, [sys.executable, "-c", script])
 
-        assert type(error.__cause__) is cause
+        assert isinstance(error.__cause__, cause)
         message = str(error)
         assert message.startswith("Failed to launch MAPDL")
         assert hint in message
@@ -657,7 +663,8 @@ class TestLicenseServerCheck:
         mock_checker.return_value.start.assert_called_once_with()
         mock_checker.return_value.wait.assert_called_once_with(timeout=5)
         assert mock_checker.return_value.stop is True
-        assert type(error.__cause__) is MapdlDidNotStart
+        assert isinstance(error.__cause__, MapdlDidNotStart)
+        assert not isinstance(error.__cause__, SPECIFIC_CAUSES)
         message = str(error)
         assert message.startswith("Failed to launch MAPDL")
         assert "exit code 3" in message
@@ -672,7 +679,8 @@ class TestLicenseServerCheck:
 
         mock_checker.return_value.check.assert_called_once_with()
         assert str(error) == str(baseline)
-        assert type(error.__cause__) is MapdlDidNotStart
+        assert isinstance(error.__cause__, MapdlDidNotStart)
+        assert not isinstance(error.__cause__, SPECIFIC_CAUSES)
 
     @pytest.mark.parametrize("broken", ["__init__", "start"])
     def test_checker_that_cannot_start_keeps_the_launch_error(self, tmp_path, broken):
@@ -687,7 +695,8 @@ class TestLicenseServerCheck:
 
         mock_checker.return_value.check.assert_not_called()
         assert str(error) == str(baseline)
-        assert type(error.__cause__) is MapdlDidNotStart
+        assert isinstance(error.__cause__, MapdlDidNotStart)
+        assert not isinstance(error.__cause__, SPECIFIC_CAUSES)
 
     def test_successful_launch_ignores_the_checker(self):
         with (
