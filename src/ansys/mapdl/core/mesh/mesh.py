@@ -22,6 +22,9 @@
 
 """Module for common class between Archive, and result mesh."""
 
+import os
+import shutil
+
 from ansys.mapdl.reader import _reader, _relaxmidside
 from ansys.mapdl.reader.elements import ETYPE_MAP
 from ansys.mapdl.reader.misc import unique_rows
@@ -189,6 +192,9 @@ def _parse_vtk(
     grid.cell_data["ansys_material_type"] = mesh.material_type
     grid.cell_data["ansys_etype"] = mesh._ans_etype
     grid.cell_data["ansys_elem_type_num"] = mesh.etype
+    grid.cell_data["ansys_secnum"] = mesh.section
+    esys = mesh.element_coord_system
+    grid.cell_data["ansys_esys"] = esys() if callable(esys) else esys
 
     # store node angles
     if angles is not None and angles.shape[1] == 3:
@@ -206,7 +212,53 @@ def _parse_vtk(
     ind = np.arange(grid.n_points)
     grid.point_data["origid"] = ind
     grid.point_data["VTKorigID"] = ind
+
+    keyopt = _pack_keyopt_array(mesh.key_option)
+    if keyopt.size:
+        grid.field_data["ansys_keyopt"] = keyopt
     return grid
+
+
+def _pack_keyopt_array(key_option: dict) -> np.ndarray:
+    """Pack ``{et_id: [[knum, value], ...]}`` as ``(K, 3)`` ``int32`` rows."""
+    rows = [
+        (et_id, knum, value)
+        for et_id, options in key_option.items()
+        for knum, value in options
+    ]
+    return np.array(rows, np.int32).reshape(-1, 3)
+
+
+def _expand_etblock(path: str | os.PathLike) -> None:
+    """Rewrite the 2026 R1 ``ETBLOCK``, unreadable by ``Archive``, as ``ET``/``KEYOPT`` lines."""
+    head: list[bytes] = []
+    tmp = f"{path}.tmp"
+    with open(path, "rb") as src:
+        for line in src:
+            keyword = line[:8].upper()
+            if keyword == b"ETBLOCK,":
+                break
+            if keyword[:7] in (b"NBLOCK,", b"EBLOCK,"):
+                return
+            head.append(line)
+        else:
+            return
+        src.readline()
+        for row in src:
+            fields = [int(field) for field in row.split()]
+            if fields[0] == -1:
+                break
+            et_id, number, *keyopts = fields
+            head.append(b"ET,%d,%d\n" % (et_id, number))
+            head.extend(
+                b"KEYOPT,%d,%d,%d\n" % (et_id, knum, value)
+                for knum, value in enumerate(keyopts[:18], 1)
+                if value
+            )
+        with open(tmp, "wb") as dst:
+            dst.writelines(head)
+            shutil.copyfileobj(src, dst)
+    os.replace(tmp, path)
 
 
 def fix_missing_midside(cells, nodes, celltypes, offset, angles, nnum):
