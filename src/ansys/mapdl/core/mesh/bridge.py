@@ -492,7 +492,7 @@ def _fixed_width_floats(values: NDArray[np.float64]) -> NDArray[np.uint8]:
     for k in (20, 19, 18):
         np.add(e % 10, ord("0"), out=out[k], casting="unsafe")
         e //= 10
-    return out.reshape(21, c, n).transpose(2, 1, 0).reshape(n, c * 21)
+    return out.reshape((21, c, n)).T.reshape((n, c * 21))
 
 
 def _sorted_order(ids: NDArray[np.int64]) -> NDArray[np.int64] | slice:
