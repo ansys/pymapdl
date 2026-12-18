@@ -546,6 +546,21 @@ class MapdlGrpc(MapdlBase):
             self._log.debug("Using provided channel")
             self._channel = channel  # type: ignore[misc]
 
+        try:
+            self._connect_and_initialize(
+                start_parm, set_no_abort, disable_run_at_connect
+            )
+        except BaseException:
+            self._close_grpc_channel()
+            raise
+
+    def _connect_and_initialize(
+        self,
+        start_parm: dict[str, dict[str, Any]],
+        set_no_abort: bool,
+        disable_run_at_connect: bool,
+    ) -> None:
+        """Subscribe to the channel, connect to MAPDL, and set up the session."""
         # Subscribe to channel for channel state updates
         self._subscribe_to_channel()
 
