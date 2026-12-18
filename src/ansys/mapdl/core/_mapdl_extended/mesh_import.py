@@ -39,7 +39,6 @@ if TYPE_CHECKING:
     from ansys.mapdl.reader.archive import Archive
     import pyvista as pv
 
-    from ansys.mapdl.core.mesh.bridge import _MeshData
     from ansys.mapdl.core.mesh_grpc import MeshGrpc
 
 _IntAttribute: TypeAlias = int | Sequence[int] | NDArray[np.integer] | None
@@ -71,24 +70,18 @@ class _ExtendedMeshImportMixin(_ExtendedMixinBase):
         self.edele("ALL", mute=True)
         self.ndele("ALL", mute=True)
 
-    def _read_mesh_archive(self, data: "_MeshData") -> None:
-        """Write ``data`` as a Mesh Archive and read it with ``CDREAD,DB``."""
-        from ansys.mapdl.core.mesh.bridge import _write_mesh_archive
-
-        name = f"_load_mesh_{random_string()}"
-        with tempfile.TemporaryDirectory() as tmpdir:
-            path = Path(tmpdir) / f"{name}.cdb"
-            _write_mesh_archive(data, path)
-            try:
-                self.cdread("DB", str(path))
-            finally:
-                # ``cdread`` uploads the file to the working directory of remote sessions.
-                if not self._local:
-                    self.slashdelete(name, "cdb", mute=True)
+    def _cdread_mesh(self, path: Path) -> None:
+        """Read the Mesh Archive ``path`` with ``CDREAD,DB``."""
+        try:
+            self.cdread("DB", str(path))
+        finally:
+            # ``cdread`` uploads the file to the working directory of remote sessions.
+            if not self._local:
+                self.slashdelete(path.stem, "cdb", mute=True)
 
     def load_mesh(
         self,
-        mesh: "pv.DataSet",
+        mesh: "pv.DataSet | tuple[Any, Any] | str | Path | Any",
         *,
         etype: str | int | Mapping[Any, str | int] | None = None,
         on_conflict: Literal["error", "replace", "append"] = "error",
@@ -104,7 +97,7 @@ class _ExtendedMeshImportMixin(_ExtendedMixinBase):
         keep_boundary_elements: bool = False,
         sanitize_names: bool = False,
     ) -> "MeshGrpc | Archive":
-        """Load a PyVista mesh and its Mesh Components as Mechanical APDL nodes and elements.
+        """Load an external finite-element mesh and its Mesh Components.
 
         The mesh is converted into a standalone Mesh Archive (``ET``,
         ``KEYOPT``, ``NBLOCK``, ``EBLOCK``, and ``CMBLOCK`` blocks) and read
@@ -114,23 +107,49 @@ class _ExtendedMeshImportMixin(_ExtendedMixinBase):
         are supported, including degenerate shapes (triangles, tetrahedra,
         pyramids, and wedges) written in Mechanical APDL node order.
 
-        When the mesh mixes cells of several dimensions, only the cells of the
-        highest dimension become elements by default. Boolean cell masks on
-        the dropped lower-dimensional cells become ``NODE`` Mesh Components
-        holding the nodes of those cells. All nodes are created.
+        When the mesh mixes cells of several dimensions, such as a Gmsh
+        tetrahedral mesh with tagged boundary triangles, only the cells of the
+        highest dimension become elements by default. Boolean cell masks,
+        ``meshio`` cell sets, and Gmsh physical groups on the dropped
+        lower-dimensional cells become ``NODE`` Mesh Components holding the
+        nodes of those cells. All nodes are created.
 
         Parameters
         ----------
-        mesh : pyvista.DataSet
-            Mesh to load. An unstructured grid is used as is, and other
-            datasets are cast to one. The ``ansys_node_num``,
-            ``ansys_elem_num``, ``ansys_etype``, ``ansys_elem_type_num``,
-            ``ansys_material_type``, ``ansys_real_constant``, ``ansys_secnum``,
-            and ``ansys_esys`` arrays and the ``ansys_keyopt`` field array,
-            such as those on ``mapdl.mesh.grid``, are reused when valid. Points
-            whose ``ansys_node_num`` is ``-1`` are omitted midside nodes: they
-            are not created as nodes and are written as ``0`` in element
-            connectivity.
+        mesh : pyvista.DataSet, meshio.Mesh, tuple, str, or pathlib.Path
+            Mesh to load.
+
+            * :class:`pyvista.DataSet`: an unstructured grid is used as is,
+              and other datasets are cast to one. The ``ansys_node_num``,
+              ``ansys_elem_num``, ``ansys_etype``, ``ansys_elem_type_num``,
+              ``ansys_material_type``, ``ansys_real_constant``,
+              ``ansys_secnum``, and ``ansys_esys`` arrays and the
+              ``ansys_keyopt`` field array, such as those on
+              ``mapdl.mesh.grid``, are reused when valid. Points whose
+              ``ansys_node_num`` is ``-1`` are omitted midside nodes: they are
+              not created as nodes and are written as ``0`` in element
+              connectivity.
+            * ``meshio.Mesh``: ``point_sets`` become ``NODE`` Mesh Components,
+              and ``cell_sets`` and Gmsh physical groups (``field_data`` names
+              with ``gmsh:physical`` cell data) become ``ELEM`` Mesh
+              Components. The mesh is not modified.
+            * ``(nodes, elements)`` tuple: ``(N, 2)`` or ``(N, 3)`` node
+              coordinates, with ``z = 0`` for 2D nodes, and the elements as a
+              2D array or a sequence of 1D arrays of 0-based node indices.
+              Elements with 3, 4, 6, or 8 nodes are ambiguous (for example
+              ``QUAD`` or ``TETRA``) and require ``etype``.
+            * File path: only the ``ET``, ``ETBLOCK``, ``KEYOPT``, ``NBLOCK``,
+              ``EBLOCK``, and ``CMBLOCK`` blocks of ``.cdb`` and ``.inp`` files,
+              including files written by ``CDWRITE``, are loaded, with their
+              element types, ``KEYOPT`` values, attributes, and Mesh
+              Components. Files with element types that ``etype`` does not
+              support, such as ``CONTA174`` or ``TARGE170``, have these blocks
+              read as is with ``CDREAD,DB``, unless ``on_conflict="append"``
+              or an argument requires rewriting the mesh. ``.vtk``, ``.vtu``,
+              ``.vtp``, and ``.pvtu`` files are read with PyVista. Other
+              formats, such as ``.msh``, ``.xdmf``, or ``.med``, are read with
+              the optional ``meshio`` package. Gmsh and other ``meshio``
+              metadata sets, such as ``gmsh:bounding_entities``, are ignored.
 
         etype : str, int, or Mapping, optional
             Element type of the new elements.
@@ -222,10 +241,17 @@ class _ExtendedMeshImportMixin(_ExtendedMixinBase):
         Raises
         ------
         TypeError
-            If ``mesh`` is not a PyVista dataset.
+            If ``mesh`` is not a supported mesh type.
+        FileNotFoundError
+            If the ``mesh`` file does not exist.
+        ImportError
+            If reading the ``mesh`` file requires ``meshio`` and it is not
+            installed.
         ValueError
             If a cell type is unsupported or incompatible with its element
-            type, an ``int`` element type is not defined, an attribute or ID
+            type, raw element node counts are ambiguous without ``etype``, raw
+            element node indices are out of range or repeated, an ``int``
+            element type is not defined, an attribute or ID
             array is invalid, a component name is invalid or duplicated, a
             group contains both elements and dropped lower-dimensional cells,
             a component references IDs that are not in the mesh, or nodes or
@@ -255,13 +281,26 @@ class _ExtendedMeshImportMixin(_ExtendedMixinBase):
         >>> mapdl.load_mesh(
         ...     pv.ImageData(dimensions=(3, 3, 3)), etype=10, on_conflict="append"
         ... )
-        """
-        import pyvista as pv
 
+        Load a Gmsh mesh. Physical volumes become ``ELEM`` Mesh Components and
+        physical surfaces become ``NODE`` Mesh Components.
+
+        >>> mapdl.load_mesh("part.msh", etype="SOLID187", on_conflict="replace")
+
+        Load two ``PLANE182`` quadrilaterals from NumPy arrays.
+
+        >>> nodes = [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]]
+        >>> elements = [[0, 1, 4, 3], [1, 2, 5, 4]]
+        >>> mapdl.load_mesh(
+        ...     (nodes, elements), etype="PLANE182", on_conflict="replace"
+        ... )
+        """
         from ansys.mapdl.core.mesh.bridge import (
+            _as_grid,
             _existing_etype_ids,
             _mesh_data_from_grid,
             _offset_ids,
+            _write_mesh_archive,
         )
 
         if on_conflict not in ("error", "replace", "append"):
@@ -269,48 +308,57 @@ class _ExtendedMeshImportMixin(_ExtendedMixinBase):
                 "`on_conflict` must be 'error', 'replace', or 'append', "
                 f"not {on_conflict!r}."
             )
-        if not isinstance(mesh, pv.DataSet):
-            raise TypeError(
-                f"`mesh` must be a PyVista dataset, not {type(mesh).__name__}."
-            )
-        grid = (
-            mesh
-            if isinstance(mesh, pv.UnstructuredGrid)
-            else mesh.cast_to_unstructured_grid()
-        )
         existing_etypes = self._defined_etypes(_existing_etype_ids(etype))
-        # ``NUM,MAXD`` is the highest ID defined, independent of the selection.
-        node_max = int(self.get_value("NODE", 0, "NUM", "MAXD"))
-        elem_max = int(self.get_value("ELEM", 0, "NUM", "MAXD"))
-        if on_conflict == "error" and (node_max or elem_max):
-            raise ValueError(
-                "Nodes or elements already exist in the database. Pass "
-                "`on_conflict='replace'` to delete them first or "
-                "`on_conflict='append'` to add the new mesh after them."
-            )
-        data = _mesh_data_from_grid(
-            grid,
-            etype=etype,
-            existing_etypes=existing_etypes,
-            et_offset=int(self.get_value("ETYP", 0, "NUM", "MAX")),
-            mat=mat,
-            real=real,
-            secnum=secnum,
-            esys=esys,
-            keyopt=keyopt,
-            components=components,
-            include_components=include_components,
-            keep_boundary_elements=keep_boundary_elements,
-            sanitize_names=sanitize_names,
-            node_ids=node_ids,
-            elem_ids=elem_ids,
+        rewrite = on_conflict == "append" or any(
+            value is not None
+            for value in (etype, mat, real, secnum, esys, keyopt, components)
+            + (node_ids, elem_ids)
         )
-        if on_conflict == "append":
-            _offset_ids(data, node_max, elem_max)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / f"_load_mesh_{random_string()}.cdb"
+            et_max = int(self.get_value("ETYP", 0, "NUM", "MAX"))
+            grid = _as_grid(
+                mesh,
+                etype,
+                existing_etypes,
+                include_components,
+                passthrough=None if rewrite else path,
+                direct_passthrough=not rewrite and et_max == 0,
+            )
+            # ``NUM,MAXD`` is the highest ID defined, independent of the selection.
+            node_max = int(self.get_value("NODE", 0, "NUM", "MAXD"))
+            elem_max = int(self.get_value("ELEM", 0, "NUM", "MAXD"))
+            if on_conflict == "error" and (node_max or elem_max):
+                raise ValueError(
+                    "Nodes or elements already exist in the database. Pass "
+                    "`on_conflict='replace'` to delete them first or "
+                    "`on_conflict='append'` to add the new mesh after them."
+                )
+            if grid is not path:
+                data = _mesh_data_from_grid(
+                    grid,
+                    etype=etype,
+                    existing_etypes=existing_etypes,
+                    et_offset=et_max,
+                    mat=mat,
+                    real=real,
+                    secnum=secnum,
+                    esys=esys,
+                    keyopt=keyopt,
+                    components=components,
+                    include_components=include_components,
+                    keep_boundary_elements=keep_boundary_elements,
+                    sanitize_names=sanitize_names,
+                    node_ids=node_ids,
+                    elem_ids=elem_ids,
+                )
+                if on_conflict == "append":
+                    _offset_ids(data, node_max, elem_max)
+                _write_mesh_archive(data, path)
 
-        self.prep7(mute=True)
-        if on_conflict == "replace" and (node_max or elem_max):
-            self._clear_mesh()
-        self._read_mesh_archive(data)
+            self.prep7(mute=True)
+            if on_conflict == "replace" and (node_max or elem_max):
+                self._clear_mesh()
+            self._cdread_mesh(path)
         self._reset_cache()
         return self.mesh
