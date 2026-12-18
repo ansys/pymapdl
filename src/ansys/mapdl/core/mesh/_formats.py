@@ -141,9 +141,13 @@ def _write_meshio(grid: pv.UnstructuredGrid, path: Path) -> None:
 
 
 def _ids_mask(ids: NDArray[Any], members: NDArray[Any]) -> NDArray[np.bool_]:
-    """Return which of the sorted, non-empty ``ids`` are in ``members``."""
-    pos = np.searchsorted(ids, members).clip(max=ids.size - 1)
+    """Mask sorted mesh IDs, leaving synthetic midside points unmarked."""
     mask = np.zeros(ids.size, bool)
+    if ids.size and ids[-1] == -1:
+        ids = ids[: np.argmin(ids)]
+    if not ids.size:
+        return mask
+    pos = np.searchsorted(ids, members).clip(max=ids.size - 1)
     mask[pos[ids[pos] == members]] = True
     return mask
 
