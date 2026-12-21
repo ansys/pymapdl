@@ -31,13 +31,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
+import numpy as np
 import pytest
 
 from ansys.mapdl.core._mapdl_grpc import queries as grpc_queries
 from ansys.mapdl.core.errors import MapdlError, MapdlExitedError, MapdlRuntimeError
 from ansys.mapdl.core.mapdl_grpc import MapdlGrpc
 from conftest import requires
-import numpy as np
 
 
 @pytest.fixture
@@ -540,6 +540,7 @@ def _matrix_info(mtype):
 
 
 def test_mat_data_dense(grpc_client, monkeypatch):
+    pytest.importorskip("scipy")
     grpc_client._data_info = Mock(return_value=_matrix_info(2))
     values = np.arange(6, dtype=np.float64)
     monkeypatch.setattr(grpc_queries, "parse_chunks", Mock(return_value=values))
