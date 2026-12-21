@@ -43,7 +43,7 @@ import pyvista as pv
 
 from ansys.mapdl.core.mesh._formats import _filter_cdb, _ids_mask
 from ansys.mapdl.core.mesh.mesh import _expand_etblock
-from test_mesh_bridge_grid import (
+from mesh_test_utils import (
     CDWRITE_26_1,
     HEX_CORNERS,
     HEX_EDGES,
