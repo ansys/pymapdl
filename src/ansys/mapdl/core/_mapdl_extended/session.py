@@ -39,11 +39,11 @@ from . import _ExtendedMixinBase
 
 
 def _reject_single_quote(path: str | pathlib.PurePath) -> str:
-    """Return ``path`` as a string, refusing single quotes that MAPDL cannot read."""
+    """Return ``path`` as a string, refusing any ``'`` character, which MAPDL cannot read."""
     path = str(path)
     if "'" in path:
         raise ValueError(
-            f"MAPDL cannot read the path '{path}' because it contains a single quote."
+            f"MAPDL cannot read the path {path!r} because it contains a single quote (') character."
         )
     return path
 
