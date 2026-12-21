@@ -652,6 +652,7 @@ class MapdlGrpc(
 
         >>> mapdl.run('/PREP7', verbose=True)
         """
+        self._command_count += 1
         if mute is None:
             mute = self._mute
 
@@ -1403,6 +1404,8 @@ class MapdlGrpc(
             # 'SOLID', 'COMB', and plain '/INPUT'; several for 'ALL').
             self._stored_commands.extend(tmp_dat.splitlines()[1:-1])
             return None
+
+        self._command_count += 1
 
         if self._local:
             local_path = self.directory

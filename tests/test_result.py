@@ -51,7 +51,14 @@ from warnings import warn
 import numpy as np
 import pytest
 
-from conftest import HAS_DPF, ON_LOCAL, TEST_DPF_BACKEND, clear, solved_box_func
+from conftest import (
+    HAS_DPF,
+    ON_LOCAL,
+    TEST_DPF_BACKEND,
+    clear,
+    requires,
+    solved_box_func,
+)
 
 DPF_PORT = int(os.environ.get("DPF_PORT", 50056))  # Set in ci.yaml
 DPF_IP = os.environ.get("DPF_IP", "127.0.0.1")
@@ -711,6 +718,123 @@ class TestDPFResult:
 
     def test_mode(self, result):
         assert result.mode == "MAPDL", "DPFResult mode is not set to 'MAPDL'."
+
+    @requires("local")
+    def test_model_follows_new_result_file(self, mapdl, cleared):
+        """The cached DPF model is rebuilt when MAPDL writes to another RST file."""
+        from ansys.mapdl.core.reader import DPFResult
+
+        previous_jobname = mapdl.jobname
+        try:
+            mapdl.jobname = "dpf_first"
+            solved_box_func(mapdl)
+            result = DPFResult(mapdl=mapdl)
+            first_n_nodes = result.model.metadata.meshed_region.nodes.n_nodes
+
+            clear(mapdl)
+            mapdl.jobname = "dpf_second"
+            with mapdl.muted:
+                mapdl.prep7()
+                mapdl.et(1, "SOLID185")
+                mapdl.mp("EX", 1, 210e9)
+                mapdl.mp("PRXY", 1, 0.3)
+                mapdl.block(0, 10, 0, 20, 0, 30)
+                mapdl.esize(5)
+                mapdl.vmesh("ALL")
+                mapdl.nsel("S", "LOC", "Z", 0)
+                mapdl.d("ALL", "ALL")
+                mapdl.nsel("S", "LOC", "Z", 30)
+                mapdl.f("ALL", "FX", 1000)
+                mapdl.allsel()
+                mapdl.solution()
+                mapdl.antype("STATIC")
+                mapdl.solve()
+                mapdl.finish()
+
+            meshed_region = result.model.metadata.meshed_region
+            assert meshed_region.nodes.n_nodes != first_n_nodes
+            assert meshed_region.nodes.n_nodes == mapdl.mesh.n_node
+            assert "dpf_second" in str(result.model.metadata.data_sources)
+        finally:
+            mapdl.jobname = previous_jobname
+
+    @requires("local")
+    def test_model_access_without_mapdl_command_is_free(self, mapdl, result):
+        result.model
+        with (
+            patch.object(mapdl, "_run", wraps=mapdl._run) as run,
+            patch.object(mapdl, "_get", wraps=mapdl._get) as get,
+        ):
+            result.model
+            result.nodal_displacement(0)
+
+        assert run.call_count == 0
+        assert get.call_count == 0
+
+    @requires("local")
+    def test_model_kept_until_new_jobname_is_solved(self, mapdl, cleared):
+        from ansys.mapdl.core.reader import DPFResult
+
+        previous_jobname = mapdl.jobname
+        try:
+            mapdl.jobname = "dpf_kept"
+            solved_box_func(mapdl)
+            result = DPFResult(mapdl=mapdl)
+            model = result.model
+
+            mapdl.jobname = "dpf_not_solved_yet"
+            assert result.model is model
+        finally:
+            mapdl.jobname = previous_jobname
+
+    @requires("local")
+    def test_model_follows_resolve_same_jobname(self, mapdl, cleared):
+        from ansys.mapdl.core.reader import DPFResult
+
+        # A jobname of its own: re-solving over the class fixture's RST, which
+        # its DPF model still holds open, crashes MAPDL.
+        previous_jobname = mapdl.jobname
+        try:
+            mapdl.jobname = "dpf_resolve"
+            solved_box_func(mapdl)
+            result = DPFResult(mapdl=mapdl)
+            model = result.model
+
+            with mapdl.muted:
+                mapdl.solution()
+                mapdl.solve()
+                mapdl.finish()
+
+            assert result.model is not model
+        finally:
+            mapdl.jobname = previous_jobname
+
+    @requires("local")
+    def test_model_access_keeps_solution_session(self, mapdl, cleared):
+        from ansys.mapdl.core.reader import DPFResult
+
+        previous_jobname = mapdl.jobname
+        try:
+            mapdl.jobname = "dpf_load_steps"
+            solved_box_func(mapdl)
+            result = DPFResult(mapdl=mapdl)
+            result.model
+
+            with mapdl.muted:
+                mapdl.solution()
+                mapdl.time(1)
+                mapdl.solve()
+            result.model
+            with mapdl.muted:
+                mapdl.time(2)
+                mapdl.solve()
+                mapdl.finish()
+                mapdl.post1()
+
+            assert mapdl.post_processing.nsets == 2
+        finally:
+            mapdl.finish()
+            mapdl.jobname = previous_jobname
 
 
 class TestStaticThermocoupledExample(Example):
