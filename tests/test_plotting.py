@@ -1399,7 +1399,9 @@ def _prepare_mpplot(mapdl):
 def _prepare_pldisp(mapdl):
     mapdl.post1()
     mapdl.set(1, 1)
-    return mapdl.pldisp
+    return lambda **kwargs: mapdl.pldisp(
+        graphics_backend=GraphicsBackend.MAPDL, **kwargs
+    )
 
 
 def _prepare_starvplot(mapdl):
