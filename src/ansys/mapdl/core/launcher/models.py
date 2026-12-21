@@ -113,7 +113,7 @@ class LaunchConfig:
     clear_on_connect : bool
         Whether to clear MAPDL database on connection
     override : bool
-        Whether to override existing instance on same port
+        Whether to delete the lock file at the run location before launching
     remove_temp_dir_on_exit : bool
         Whether to remove temporary directory on exit
     set_no_abort : bool
