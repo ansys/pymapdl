@@ -1269,7 +1269,6 @@ class MapdlGrpc(
         # orig_cmd="/INP",
         # write_to_log=True,
 
-        self._command_count += 1
         msg_compat = "\nThe 'mapdl.input' method API changed in v0.65. Please check the documentation for information about the new arguments."
 
         progress = not verbose and self._progress_for_call()
@@ -1433,6 +1432,8 @@ class MapdlGrpc(
             # 'SOLID', 'COMB', and plain '/INPUT'; several for 'ALL').
             self._stored_commands.extend(tmp_dat.splitlines()[1:-1])
             return None
+
+        self._command_count += 1
 
         if self._local:
             local_path = self.directory
