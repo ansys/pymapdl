@@ -230,31 +230,33 @@ def _pack_keyopt_array(key_option: dict) -> np.ndarray:
 
 
 def _expand_etblock(path: str | os.PathLike) -> None:
-    """Rewrite the 2026 R1 ``ETBLOCK``, unreadable by ``Archive``, as ``ET``/``KEYOPT`` lines."""
+    """Expand all 2026 R1 ETBLOCKs before the first node or element block."""
     head: list[bytes] = []
+    expanded = False
     tmp = f"{path}.tmp"
     with open(path, "rb") as src:
         for line in src:
             keyword = line[:8].upper()
-            if keyword == b"ETBLOCK,":
-                break
-            if keyword[:7] in (b"NBLOCK,", b"EBLOCK,"):
-                return
-            head.append(line)
-        else:
+            if keyword != b"ETBLOCK,":
+                head.append(line)
+                if keyword[:7] in (b"NBLOCK,", b"EBLOCK,"):
+                    break
+                continue
+            expanded = True
+            src.readline()
+            for row in src:
+                fields = [int(field) for field in row.split()]
+                if fields[0] == -1:
+                    break
+                et_id, number, *keyopts = fields
+                head.append(b"ET,%d,%d\n" % (et_id, number))
+                head.extend(
+                    b"KEYOPT,%d,%d,%d\n" % (et_id, knum, value)
+                    for knum, value in enumerate(keyopts[:18], 1)
+                    if value
+                )
+        if not expanded:
             return
-        src.readline()
-        for row in src:
-            fields = [int(field) for field in row.split()]
-            if fields[0] == -1:
-                break
-            et_id, number, *keyopts = fields
-            head.append(b"ET,%d,%d\n" % (et_id, number))
-            head.extend(
-                b"KEYOPT,%d,%d,%d\n" % (et_id, knum, value)
-                for knum, value in enumerate(keyopts[:18], 1)
-                if value
-            )
         with open(tmp, "wb") as dst:
             dst.writelines(head)
             shutil.copyfileobj(src, dst)
