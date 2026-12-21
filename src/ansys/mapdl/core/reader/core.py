@@ -775,9 +775,12 @@ class DPFResultCore:
         progress_bar: bool | None = None,
         chunk_size: int | None = None,
         rst_signature: tuple[str, float | None] | None = None,
+        save: bool = True,
     ) -> None:
         if self.mode_mapdl:
-            self._update_rst(progress_bar=progress_bar, chunk_size=chunk_size)
+            self._update_rst(
+                progress_bar=progress_bar, chunk_size=chunk_size, save=save
+            )
 
             # Upload it to DPF if we are not in local
             if self.dpf_is_remote and not self._mapdl_dpf_on_same_machine:
@@ -879,6 +882,8 @@ class DPFResultCore:
             self._update()
         elif (
             self._mapdl_command_count() != self._checked_at_command
+            # Queries raise inside ``non_interactive``; keep the cached model.
+            and not self.mapdl._store_commands
             # Querying the result file leaves /SOLUTION, so the next SOLVE would
             # start a new solution and overwrite the result file.
             and self.mapdl.parameters.routine != "SOLUTION"
@@ -886,7 +891,8 @@ class DPFResultCore:
             signature = self._rst_signature()
             if signature is not None and signature != self._built_rst_signature:
                 self.logger.debug("Result file changed. Rebuilding the DPF model.")
-                self._update(rst_signature=signature)
+                # No implicit /SAVE: it would overwrite the user's database.
+                self._update(rst_signature=signature, save=False)
             else:
                 self._checked_at_command = self._mapdl_command_count()
 
