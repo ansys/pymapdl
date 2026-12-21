@@ -329,16 +329,68 @@ class TestMapdlPool:
             pool[0].exit()
             assert launch_started.wait(5)
 
+            # Release the launch only while exit(block=True) is waiting, so
+            # it must wait for the in-flight spawn to clean up.
+            threading.Timer(0.2, release_launch.set).start()
             pool.exit(block=True)
-            release_launch.set()
 
-            timeout = time.time() + 5
-            while not (launched and launched[0].exited):
-                time.sleep(0.01)
-                if time.time() > timeout:
-                    break
+            assert release_launch.is_set()
+            assert launched and launched[0].exited
+            assert pool._instances[0] is None
+            assert pool._spawning_i == 0
 
-        assert launched and launched[0].exited
+    def test_spawn_after_exit_cleans_up_on_exit_error(self, fake_pool):
+        pool = fake_pool
+        pool.exit(block=True)
+
+        def failing_exit_launch(*args, **kwargs):
+            instance = fake_launch_mapdl(*args, **kwargs)
+            instance.exit = MagicMock(side_effect=RuntimeError("exit failed"))
+            return instance
+
+        # Simulates a spawn that passed the initial ``_active`` check right
+        # before exit() ran.
+        pool._active = True
+
+        def launch_then_exit_pool(*args, **kwargs):
+            pool._active = False
+            return failing_exit_launch(*args, **kwargs)
+
+        with (
+            patch("ansys.mapdl.core.pool.launch_mapdl", launch_then_exit_pool),
+            patch("ansys.mapdl.core.pool.LOG") as mock_log,
+        ):
+            pool._spawn_mapdl(0, port=51100, name="late").join(5)
+
+        messages = [str(call.args[0]) for call in mock_log.error.call_args_list]
+        assert any("exit failed" in message for message in messages)
+        assert pool._instances[0] is None
+        assert pool._spawning_i == 0
+        assert not pool._spawn_threads
+
+    def test_spawn_after_exit_does_not_launch(self, fake_pool):
+        pool = fake_pool
+        pool.exit(block=True)
+
+        launch = MagicMock(side_effect=fake_launch_mapdl)
+        with patch("ansys.mapdl.core.pool.launch_mapdl", launch):
+            pool._spawn_mapdl(0, port=51100, name="late").join(5)
+
+        launch.assert_not_called()
+        assert pool._spawning_i == 0
+        assert not pool._spawn_threads
+
+    def test_respawn_balances_spawning_counter(self, fake_pool):
+        pool = fake_pool
+        old = pool._instances[0]
+        old.exit()
+
+        timeout = time.time() + 5
+        while pool._instances[0] is old or pool._spawning_i != 0:
+            time.sleep(0.01)
+            assert time.time() < timeout, "respawn did not settle"
+
+        assert pool._spawning_i == 0
 
     def test_exit_between_active_check_and_store_does_not_orphan(self, fake_pool):
         pool = fake_pool
