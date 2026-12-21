@@ -2893,8 +2893,9 @@ class MapdlGrpc(MapdlBase):
         >>> import os
         >>> mapdl.download_result(os.getcwd())
         """
-        if path is None:  # if not path seems to not work in same cases.
+        if not path:
             path = os.getcwd()
+        os.makedirs(path, exist_ok=True)
 
         def _download(targets: List[str]) -> None:
             for target in targets:
@@ -3922,10 +3923,7 @@ class MapdlGrpc(MapdlBase):
             )
 
         if target_dir:
-            try:
-                os.mkdir(os.path.abspath(target_dir))
-            except FileExistsError:
-                pass
+            os.makedirs(os.path.abspath(target_dir), exist_ok=True)
         else:
             target_dir = os.getcwd()
 
