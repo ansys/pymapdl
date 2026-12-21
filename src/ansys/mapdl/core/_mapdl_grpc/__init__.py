@@ -32,10 +32,10 @@ if TYPE_CHECKING:
 
     from ansys.api.mapdl.v0 import mapdl_pb2_grpc as mapdl_grpc
     from ansys.platform.instancemanagement import Instance as PIM_Instance
-    import grpc
 
     from ansys.mapdl.core.database import MapdlDb
     from ansys.mapdl.core.xpl import ansXpl
+    import grpc
 
     class _GrpcMixinBase:
         """Type-only base for cooperative gRPC MAPDL mixins.
