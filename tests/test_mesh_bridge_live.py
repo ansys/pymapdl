@@ -32,7 +32,7 @@ if has_dependency("pyvista"):
 
 pytestmark = [requires("grpc"), requires("pyvista")]
 
-from test_mesh_bridge_grid import (
+from mesh_test_utils import (
     HEX_CORNERS,
     HEX_EDGES,
     TET_CORNERS,
