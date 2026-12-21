@@ -28,6 +28,7 @@ from pathlib import Path
 # Subprocess is needed to start the backend. But
 # the input is controlled by the library. Excluding bandit check.
 import subprocess  # nosec B404
+import tempfile  # noqa: F401  # Backward-compatible monkeypatch target.
 import threading
 import time
 from typing import (
