@@ -299,11 +299,12 @@ class FeConstraints(CommandsBase):
         nend: str = "",
         ninc: str = "",
         rkey: str = "",
+        irstrtflag: str = "",
         **kwargs,
     ):
         r"""Deletes degree-of-freedom constraints.
 
-        Mechanical APDL Command: `DDELE <https://ansyshelp.ansys.com/Views/Secured/corp/v232/en//ans_cmd/Hlp_C_DDELE.html>`_
+        Mechanical APDL Command: `DDELE <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_DDELE.html>`_
 
         Parameters
         ----------
@@ -366,6 +367,18 @@ class FeConstraints(CommandsBase):
               step if no other loads are applied. See :ref:`DDELE_notes` for more information about the behavior
               of this option.
 
+        irstrtflag : str
+            Controls how the :ref:`ddele` information is used during a `restart analysis
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_bas/Hlp_G_BAS3_12.html>`_.
+
+            * ``0`` - Retain the :ref:`ddele` information for subsequent restart analysis (default).
+
+            * ``1`` - Ignore the :ref:`ddele` information for subsequent restart analysis.
+
+            See `"Notes"
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_DDELE.html#DDELE.notes>`_
+            for more information about this argument.
+
         Notes
         -----
 
@@ -387,7 +400,7 @@ class FeConstraints(CommandsBase):
 
         This command is also valid in PREP7.
         """
-        command = f"DDELE,{node},{lab},{nend},{ninc},{rkey}"
+        command = f"DDELE,{node},{lab},{nend},{ninc},{rkey},{irstrtflag}"
         return self.run(command, **kwargs)
 
     def dflx(

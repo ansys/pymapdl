@@ -26,12 +26,11 @@
 from functools import wraps
 import warnings
 
-import numpy as np
-
 from ansys.mapdl.core.errors import ComponentDoesNotExits
 from ansys.mapdl.core.mapdl_core import _MapdlCore
 from ansys.mapdl.core.misc import check_deprecated_vtk_kwargs, requires_graphics
 from ansys.mapdl.core.plotting import GraphicsBackend
+import numpy as np
 
 from . import _ExtendedMixinBase
 
@@ -968,7 +967,7 @@ class _ExtendedPlottingCommandsMixin(_ExtendedMixinBase):
     def _python_plot_requested(self, command, graphics_backend, **unsupported) -> bool:
         """Return whether ``command`` draws a Python Plot, warning on fallback or first use."""
         if graphics_backend is None:
-            graphics_backend = self._graphics_backend
+            graphics_backend = getattr(self, "_graphics_backend", GraphicsBackend.MAPDL)
         if graphics_backend is not GraphicsBackend.PYVISTA or self._store_commands:
             return False
 
@@ -1140,10 +1139,9 @@ class _ExtendedPlottingCommandsMixin(_ExtendedMixinBase):
             avg=avg,
             datakey=datakey,
         ):
-            with self._enable_interactive_plotting():
-                return super().plnsol(
-                    item, comp, kund, fact, fileid, avg, datakey, **kwargs
-                )
+            return super().plnsol(
+                item, comp, kund, fact, fileid, avg, datakey, **kwargs
+            )
 
         kund = _parse_kund(kund)
         kwargs.setdefault(
@@ -1234,8 +1232,7 @@ class _ExtendedPlottingCommandsMixin(_ExtendedMixinBase):
         """
         averaged = "" if str(avglab).strip().upper() == "NOAV" else avglab
         if not self._python_plot_requested("pletab", graphics_backend, avglab=averaged):
-            with self._enable_interactive_plotting():
-                return super().pletab(itlab, avglab, **kwargs)
+            return super().pletab(itlab, avglab, **kwargs)
 
         kwargs.setdefault("scalar_bar_args", {"title": itlab})
         post = self.post_processing
@@ -1316,8 +1313,7 @@ class _ExtendedPlottingCommandsMixin(_ExtendedMixinBase):
         >>> mapdl.pldisp(graphics_backend=GraphicsBackend.MAPDL)
         """
         if not self._python_plot_requested("pldisp", graphics_backend):
-            with self._enable_interactive_plotting():
-                return super().pldisp(kund, **kwargs)
+            return super().pldisp(kund, **kwargs)
 
         kund = _parse_kund(kund)
         kwargs.setdefault("show_edges", True)
@@ -1379,7 +1375,9 @@ class _ExtendedPlottingCommandsMixin(_ExtendedMixinBase):
         }
         func = mapping[entity]
 
-        kwargs.setdefault("title", "PyMAPDL CMPLOT")
+        graphics_backend = kwargs.get("graphics_backend") or self._graphics_backend
+        if graphics_backend is GraphicsBackend.PYVISTA:
+            kwargs.setdefault("title", "PyMAPDL CMPLOT")
         output = func(**kwargs)
 
         # returning to previous selection
