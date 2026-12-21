@@ -174,11 +174,12 @@ class Database(CommandsBase):
         fnamei: str = "",
         exti: str = "",
         fmat: str = "",
+        key: str = "",
         **kwargs,
     ):
         r"""Writes geometry and load database items to a file.
 
-        Mechanical APDL Command: `CDWRITE <https://ansyshelp.ansys.com/Views/Secured/corp/v232/en//ans_cmd/Hlp_C_CDWRITE.html>`_
+        Mechanical APDL Command: `CDWRITE <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_cmd/Hlp_C_CDWRITE.html>`_
 
         Parameters
         ----------
@@ -274,6 +275,14 @@ class Database(CommandsBase):
 
             UNBLOCKED
             Unblocked format.
+
+        key : str
+            Format key required for `Multistage
+            <https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_mstag/ans_mstag_intro.html>`_
+            workflow in Workbench.
+
+            * ``DUPL`` - Ensures the correct numbering offsets are applied when writing a ``.cdb``
+              file for automatic sector mesh duplication.
 
         Returns
         -------
@@ -413,7 +422,7 @@ class Database(CommandsBase):
         Number of Node Components:    0
         Number of Element Components: 0
         """
-        command = f"CDWRITE,{option},'{fname}',{ext},,{fnamei},{exti},{fmat}"
+        command = f"CDWRITE,{option},'{fname}',{ext},,{fnamei},{exti},{fmat},,{key}"
         return self.run(command, **kwargs)
 
     def cecheck(self, itemlab: str = "", tolerance: str = "", dof: str = "", **kwargs):
