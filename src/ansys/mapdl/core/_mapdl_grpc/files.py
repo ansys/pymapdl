@@ -98,8 +98,9 @@ class _GrpcFileMixin(_GrpcMixinBase):
         >>> import os
         >>> mapdl.download_result(os.getcwd())
         """
-        if path is None:  # if not path seems to not work in same cases.
+        if not path:
             path = os.getcwd()
+        os.makedirs(path, exist_ok=True)
 
         def _download(targets: List[str]) -> None:
             for target in targets:
@@ -312,10 +313,7 @@ class _GrpcFileMixin(_GrpcMixinBase):
             )
 
         if target_dir:
-            try:
-                os.mkdir(os.path.abspath(target_dir))
-            except FileExistsError:
-                pass
+            os.makedirs(os.path.abspath(target_dir), exist_ok=True)
         else:
             target_dir = os.getcwd()
 
@@ -680,25 +678,23 @@ class _GrpcFileMixin(_GrpcMixinBase):
         str
             Contents of the error file or None if not found.
         """
-        files = self.list_files()
-        jobname = self.jobname
-        error_file = None
-        for test_file in [f"{jobname}.err", f"{jobname}0.err"]:
-            if test_file in files:
-                error_file = test_file
-                break
-
-        if not error_file:
-            return None
-
         if self._local:
-            return open(self.directory / error_file).read()
+            error_file, _ = self._error_files(
+                directory=self.directory, jobname=self.jobname
+            )
+            if error_file is None:
+                return None
+            with open(error_file, encoding="latin-1") as fid:
+                return fid.read()
         elif self._exited:
             raise MapdlExitedError(
                 "Cannot list error file when MAPDL Service has exited"
             )
 
-        return self._download_as_raw(error_file).decode("latin-1")
+        error_file, _ = self._error_files(jobname=self.jobname)
+        if error_file is None:
+            return None
+        return self._download_as_raw(error_file.name).decode("latin-1")
 
     @supress_logging
     @run_as("PREP7")

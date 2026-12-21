@@ -335,7 +335,7 @@ class _GrpcInputMixin(_GrpcMixinBase):
                     "supplied when using 'CDREAD' with the 'ALL' option."
                 )
             tmp_dat = (
-                f"/OUT,{tmp_out}\n"
+                f"/OUT,{tmp_out},,,,FILE\n"
                 "/AUX15\n"
                 f"IGESIN,'{fnamei}'\n"
                 "FINISH\n"
