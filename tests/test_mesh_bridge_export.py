@@ -41,7 +41,7 @@ if not (has_dependency("pyvista") and has_dependency("ansys-mapdl-reader")):
 from ansys.mapdl.reader import Archive
 import pyvista as pv
 
-from ansys.mapdl.core.mesh._formats import _filter_cdb
+from ansys.mapdl.core.mesh._formats import _filter_cdb, _ids_mask
 from ansys.mapdl.core.mesh.mesh import _expand_etblock
 from test_mesh_bridge_grid import (
     CDWRITE_26_1,
@@ -169,6 +169,21 @@ def test_filter_cdb_rejects_unterminated_blocks(tmp_path):
 
     with pytest.raises(ValueError, match="Unterminated EBLOCK block"):
         _filter_cdb(source, tmp_path / "mesh.cdb", components=True)
+
+
+@pytest.mark.parametrize("n_midside", [0, 1, 3])
+def test_ids_mask_ignores_appended_midside_points(n_midside):
+    # Grids repaired by ``fix_missing_midside`` end with ``-1`` node numbers.
+    base = list(range(1, 36)) + [n for n in range(41, 61) if n not in (49, 50)]
+    ids = np.array(base + list(range(61, 71)) + [81, 82, 83] + [-1] * n_midside)
+
+    mask = _ids_mask(ids, np.array([81, 82, 83]))
+
+    assert ids[mask].tolist() == [81, 82, 83]
+
+
+def test_ids_mask_without_real_ids():
+    assert not _ids_mask(np.array([-1, -1]), np.array([1])).any()
 
 
 class _CdbMapdl(_FakeMapdl):
