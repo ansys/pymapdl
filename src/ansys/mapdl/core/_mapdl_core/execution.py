@@ -79,7 +79,7 @@ def parse_to_short_cmd(command):
     'VPLO'
     """
     try:
-        short_cmd = command.split(",")[0]
+        short_cmd = command.split(",")[0].strip()
         return short_cmd[:4].upper()
     except Exception:  # pragma: no cover
         return
@@ -667,7 +667,13 @@ class _CoreExecutionMixin(_CoreMixinBase):
         # special returns for certain geometry commands
         if short_cmd in plotting.PLOT_COMMANDS:
             self._log.debug("It is a plot command.")
-            return self.screenshot(savefig=savefig, default_name="plot")
+            try:
+                return self._screenshot_from_output(
+                    text, savefig=savefig, default_name="plot"
+                )
+            finally:
+                # The screenshot runs ``/SHOW``; keep the plot command's output.
+                self._response = response
 
         return self._response
 
