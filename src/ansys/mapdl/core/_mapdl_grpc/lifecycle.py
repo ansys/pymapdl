@@ -526,7 +526,7 @@ class _GrpcLifecycleMixin(_GrpcMixinBase):
             finally:
                 self._exited = True
                 self._exiting = False
-                return
+            return
 
         try:
             self._exiting = True
