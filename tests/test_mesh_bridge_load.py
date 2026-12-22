@@ -334,7 +334,11 @@ def test_load_mesh_maps_element_types_per_topology():
     grid = tet10.merge([hexa, tri], merge_points=False)
     mapdl = _ArchiveMapdl(etypes={7: 278})
 
-    mesh = mapdl.load_mesh(grid, etype={"tetra10": "SOLID227", CellType.HEXAHEDRON: 7})
+    mesh = mapdl.load_mesh(
+        grid,
+        etype={"tetra10": "SOLID227", CellType.HEXAHEDRON: 7},
+        keep_boundary_elements=True,
+    )
 
     assert sorted(map(tuple, mesh.ekey.tolist())) == [(7, 278), (8, 227), (9, 181)]
     assert dict(zip(mesh.enum.tolist(), mesh.et_id.tolist())) == {1: 8, 2: 7, 3: 9}
@@ -537,3 +541,222 @@ def test_load_mesh_rejects_linear_copy_cells_too_small_for_element_type():
 
     with pytest.raises(ValueError, match="must have at least 10 points"):
         _ArchiveMapdl().load_mesh(grid)
+
+
+def test_load_mesh_assigns_scalar_and_per_element_attributes():
+    mapdl = _ArchiveMapdl()
+
+    mesh = mapdl.load_mesh(
+        _two_hexes(),
+        mat=7,
+        real=[2, 3],
+        secnum=4,
+        esys=np.array([0, 11]),
+        keyopt={2: 3},
+    )
+
+    np.testing.assert_array_equal(mesh.material_type, [7, 7])
+    np.testing.assert_array_equal(mesh.elem_real_constant, [2, 3])
+    np.testing.assert_array_equal(mesh.section, [4, 4])
+    np.testing.assert_array_equal(mesh.element_coord_system(), [0, 11])
+    assert mesh.key_option == {1: [[2, 3]]}
+
+
+@pytest.mark.parametrize(
+    "kwargs,match",
+    [
+        ({"mat": [1, 2, 3]}, "`mat` must be an integer or a sequence of 2"),
+        ({"real": 0}, "`real` values must be greater than or equal to 1"),
+        ({"esys": -1}, "`esys` values must be greater than or equal to 0"),
+        ({"secnum": 1.5}, "`secnum` must be an integer"),
+        ({"keyopt": {19: 1}}, "`keyopt` must map KEYOPT numbers"),
+    ],
+)
+def test_load_mesh_rejects_invalid_element_attributes(kwargs, match):
+    with pytest.raises(ValueError, match=match):
+        _ArchiveMapdl().load_mesh(_two_hexes(), **kwargs)
+
+
+def test_load_mesh_creates_embedded_and_explicit_mesh_components():
+    grid = _two_hexes()
+    grid.point_data["fixed"] = grid.points[:, 0] == 0
+    grid.cell_data["Core"] = np.array([0, 1], np.uint8)
+    grid.cell_data["vtkGhostType"] = np.zeros(2, np.uint8)
+    grid.point_data["ansys_flag"] = np.ones(grid.n_points, bool)
+    grid.point_data["empty"] = np.zeros(grid.n_points, bool)
+    mapdl = _ArchiveMapdl()
+
+    mesh = mapdl.load_mesh(
+        grid,
+        components={
+            "inlet": [1, 2, 3, 5],
+            "left": ("ELEMENT", [1]),
+            "tip": ("NODES", grid.points[:, 0] == 2),
+        },
+    )
+
+    nodes = {k: v.tolist() for k, v in mesh.node_components.items()}
+    elems = {k: v.tolist() for k, v in mesh.element_components.items()}
+    assert nodes == {
+        "FIXED": [1, 4, 7, 10],
+        "INLET": [1, 2, 3, 5],
+        "TIP": [3, 6, 9, 12],
+    }
+    assert elems == {"CORE": [2], "LEFT": [1]}
+    assert "CMBLOCK,INLET,NODE,3\n(8i10)\n         1        -3         5\n" in mapdl.cdb
+
+
+def test_load_mesh_explicit_components_replace_embedded_ones_and_can_skip_embedded():
+    grid = _two_hexes()
+    grid.point_data["FIXED"] = np.ones(grid.n_points, bool)
+    grid.cell_data["CORE"] = np.ones(2, bool)
+
+    mesh = _ArchiveMapdl().load_mesh(
+        grid, components={"fixed": [2]}, include_components=False
+    )
+
+    assert {k: v.tolist() for k, v in mesh.node_components.items()} == {"FIXED": [2]}
+    assert mesh.element_components == {}
+
+
+def test_load_mesh_sanitizes_component_names():
+    mesh = _ArchiveMapdl().load_mesh(
+        _two_hexes(),
+        components={"bad-name": [1], "1st": [2], "x" * 40: [3]},
+        sanitize_names=True,
+    )
+
+    assert sorted(mesh.node_components) == ["BAD_NAME", "C_1ST", "X" * 32]
+
+
+@pytest.mark.parametrize(
+    "components,sanitize,match",
+    [
+        ({"bad-name": [1]}, False, "Invalid Mesh Component name 'bad-name'"),
+        ({"_hidden": [1]}, False, "Invalid Mesh Component name '_hidden'"),
+        ({"x" * 33: [1]}, False, "Invalid Mesh Component name"),
+        ({"a-b": [1], "a b": [2]}, True, "'a-b' and 'a b' both map to 'A_B'"),
+        ({"both": [1], "BOTH": ("ELEM", [1])}, False, "used for both NODE and ELEM"),
+        ({"miss": [99]}, False, r"references NODE IDs not in the mesh: \[99\]"),
+        ({"kind": ("KP", [1])}, False, "type must be 'NODE' or 'ELEM'"),
+    ],
+)
+def test_load_mesh_rejects_invalid_components(components, sanitize, match):
+    mapdl = _ArchiveMapdl()
+
+    with pytest.raises(ValueError, match=match):
+        mapdl.load_mesh(_two_hexes(), components=components, sanitize_names=sanitize)
+    assert mapdl.calls == []
+
+
+def test_load_mesh_writes_multi_line_component_blocks():
+    grid = pv.ImageData(dimensions=(10, 2, 2)).cast_to_unstructured_grid()
+    every_other = list(range(1, grid.n_points + 1, 2))
+
+    mesh = _ArchiveMapdl().load_mesh(grid, components={"ODD": every_other})
+
+    assert mesh.node_components["ODD"].tolist() == every_other
+
+
+def _hexes_with_boundary_quad():
+    hexes = _two_hexes()
+    grid = pv.UnstructuredGrid(
+        np.hstack([hexes.cells, [4, 0, 3, 9, 6]]),
+        np.hstack([hexes.celltypes, [CellType.QUAD]]),
+        np.array(hexes.points),
+    )
+    grid.cell_data["FIXED"] = np.array([False, False, True])
+    grid.cell_data["CORE"] = np.array([True, False, False])
+    return grid
+
+
+def test_load_mesh_converts_boundary_cell_groups_into_node_components():
+    grid = _hexes_with_boundary_quad()
+    grid.point_data["tip"] = grid.points[:, 0] == 2
+
+    mesh = _ArchiveMapdl().load_mesh(grid, mat=[5, 6, 7], elem_ids=[10, 20, 30])
+
+    np.testing.assert_array_equal(mesh.ekey, [[1, 185]])
+    np.testing.assert_array_equal(mesh.enum, [10, 20])
+    np.testing.assert_array_equal(mesh.material_type, [5, 6])
+    np.testing.assert_array_equal(mesh.nnum, np.arange(1, 13))
+    assert {k: v.tolist() for k, v in mesh.node_components.items()} == {
+        "FIXED": [1, 4, 7, 10],
+        "TIP": [3, 6, 9, 12],
+    }
+    assert {k: v.tolist() for k, v in mesh.element_components.items()} == {"CORE": [10]}
+
+
+def test_load_mesh_keeps_boundary_elements_on_request():
+    mesh = _ArchiveMapdl().load_mesh(
+        _hexes_with_boundary_quad(), keep_boundary_elements=True, mat=[5, 6, 7]
+    )
+
+    assert sorted(map(tuple, mesh.ekey.tolist())) == [(1, 185), (2, 181)]
+    assert dict(zip(mesh.enum.tolist(), mesh.material_type.tolist())) == {
+        1: 5,
+        2: 6,
+        3: 7,
+    }
+    assert mesh.element_components["FIXED"].tolist() == [3]
+
+
+def test_load_mesh_keeps_boundary_cell_types_mapped_in_etype():
+    mesh = _ArchiveMapdl().load_mesh(
+        _hexes_with_boundary_quad(), etype={"quad": "SURF154"}
+    )
+
+    assert dict(zip(mesh.enum.tolist(), mesh.et_id.tolist())) == {1: 1, 2: 1, 3: 2}
+    assert sorted(map(tuple, mesh.ekey.tolist())) == [(1, 185), (2, 154)]
+    assert mesh.element_components["FIXED"].tolist() == [3]
+
+
+def test_load_mesh_rejects_groups_spanning_kept_and_boundary_cells():
+    grid = _hexes_with_boundary_quad()
+    grid.cell_data["MIXED"] = np.array([True, False, True])
+
+    with pytest.raises(ValueError, match="'MIXED' contains both"):
+        _ArchiveMapdl().load_mesh(grid)
+    assert _ArchiveMapdl().load_mesh(grid, include_components=False).n_elem == 2
+
+
+def test_load_mesh_keeps_mixed_dimensions_carried_by_element_type_metadata():
+    grid = _hexes_with_boundary_quad()
+    grid.cell_data["ansys_etype"] = [1, 1, 2]
+    grid.cell_data["ansys_elem_type_num"] = [185, 185, 181]
+
+    mesh = _ArchiveMapdl().load_mesh(grid)
+
+    assert mesh.n_elem == 3
+    assert mesh.element_components["FIXED"].tolist() == [3]
+
+
+def test_load_mesh_applies_keyopt_and_components_when_appending():
+    grid = _two_hexes()
+    grid.point_data["fixed"] = grid.points[:, 0] == 0
+    mapdl = _ArchiveMapdl(node_max=100, elem_max=50, etypes={10: 185})
+
+    mesh = mapdl.load_mesh(
+        grid,
+        etype=10,
+        keyopt={3: 1},
+        components={"CORE": ("ELEM", [2])},
+        on_conflict="append",
+    )
+
+    assert "KEYOPT,10,3,1\n" in mapdl.cdb
+    assert mesh.key_option == {10: [[3, 1]]}
+    assert mesh.node_components["FIXED"].tolist() == [101, 104, 107, 110]
+    assert mesh.element_components["CORE"].tolist() == [52]
+
+
+def test_load_mesh_compresses_components_without_reader_helper(monkeypatch):
+    from ansys.mapdl.core.mesh import bridge
+
+    monkeypatch.setattr(bridge, "_archive", object())
+    mapdl = _ArchiveMapdl()
+
+    mesh = mapdl.load_mesh(_two_hexes(), components={"RUN": [1, 2, 3, 5]})
+
+    assert mesh.node_components["RUN"].tolist() == [1, 2, 3, 5]
+    assert "CMBLOCK,RUN,NODE,3\n(8i10)\n         1        -3         5\n" in mapdl.cdb

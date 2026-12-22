@@ -26,7 +26,7 @@
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 import tempfile
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
 import numpy as np
 from numpy.typing import NDArray
@@ -41,6 +41,8 @@ if TYPE_CHECKING:
 
     from ansys.mapdl.core.mesh.bridge import _MeshData
     from ansys.mapdl.core.mesh_grpc import MeshGrpc
+
+_IntAttribute: TypeAlias = int | Sequence[int] | NDArray[np.integer] | None
 
 
 class _ExtendedMeshImportMixin(_ExtendedMixinBase):
@@ -92,16 +94,30 @@ class _ExtendedMeshImportMixin(_ExtendedMixinBase):
         on_conflict: Literal["error", "replace", "append"] = "error",
         node_ids: Sequence[int] | NDArray[np.integer] | None = None,
         elem_ids: Sequence[int] | NDArray[np.integer] | None = None,
+        mat: _IntAttribute = None,
+        real: _IntAttribute = None,
+        secnum: _IntAttribute = None,
+        esys: _IntAttribute = None,
+        keyopt: Mapping[int, int] | None = None,
+        components: Mapping[str, Any] | None = None,
+        include_components: bool = True,
+        keep_boundary_elements: bool = False,
+        sanitize_names: bool = False,
     ) -> "MeshGrpc | Archive":
-        """Load a PyVista mesh as Mechanical APDL nodes and elements.
+        """Load a PyVista mesh and its Mesh Components as Mechanical APDL nodes and elements.
 
         The mesh is converted into a standalone Mesh Archive (``ET``,
-        ``KEYOPT``, ``NBLOCK``, and ``EBLOCK`` blocks) and read with
-        ``CDREAD,DB`` inside ``/PREP7``. Materials, sections, real constants,
-        and coordinate systems already defined in the database are kept.
-        Linear and quadratic point, line, shell, planar, and solid cells are
-        supported, including degenerate shapes (triangles, tetrahedra,
+        ``KEYOPT``, ``NBLOCK``, ``EBLOCK``, and ``CMBLOCK`` blocks) and read
+        with ``CDREAD,DB`` inside ``/PREP7``. Materials, sections, real
+        constants, and coordinate systems already defined in the database are
+        kept. Linear and quadratic point, line, shell, planar, and solid cells
+        are supported, including degenerate shapes (triangles, tetrahedra,
         pyramids, and wedges) written in Mechanical APDL node order.
+
+        When the mesh mixes cells of several dimensions, only the cells of the
+        highest dimension become elements by default. Boolean cell masks on
+        the dropped lower-dimensional cells become ``NODE`` Mesh Components
+        holding the nodes of those cells. All nodes are created.
 
         Parameters
         ----------
@@ -156,6 +172,48 @@ class _ExtendedMeshImportMixin(_ExtendedMixinBase):
             Unique positive element IDs, one per cell. They replace
             ``ansys_elem_num``. By default, elements are numbered from 1.
 
+        mat, real, secnum : int or sequence of int, optional
+            Material, real constant, and section IDs, either one value for all
+            elements or one value per cell. Per cell values may cover every
+            input cell or only the cells loaded as elements. When omitted, the
+            matching ``ansys_*`` cell array is reused if valid, otherwise ``1``.
+
+        esys : int or sequence of int, optional
+            Element coordinate system IDs, like ``mat``. When omitted,
+            ``ansys_esys`` is reused if valid, otherwise ``0``.
+
+        keyopt : Mapping[int, int], optional
+            ``KEYOPT`` values, keyed by key option number (1 to 18), applied
+            to every element type of the loaded elements, including ``int``
+            element types already defined in the database.
+
+        components : Mapping[str, Any], optional
+            Additional Mesh Components. Each value is either a sequence of node
+            IDs, a boolean mask over the mesh points, or a ``(type, ids)`` tuple
+            where ``type`` is ``"NODE"`` or ``"ELEM"`` and ``ids`` is a sequence
+            of IDs or a boolean mask over the points or the loaded elements.
+            These components replace embedded components with the same name.
+
+        include_components : bool, default: True
+            Whether to create ``NODE`` Mesh Components from boolean (or
+            ``0``/``1`` ``uint8``) point arrays and ``ELEM`` Mesh Components
+            from boolean cell arrays. Internal arrays (``origid``,
+            ``VTKorigID``, and names starting with ``vtk`` or ``ansys_``) are
+            ignored.
+
+        keep_boundary_elements : bool, default: False
+            Whether to load lower-dimensional cells of a mixed-dimension mesh
+            as elements instead of converting their groups to ``NODE`` Mesh
+            Components. Lower-dimensional cell types mapped in an ``etype``
+            mapping, and meshes carrying ``ansys_etype`` and
+            ``ansys_elem_type_num`` arrays, are always loaded as elements.
+
+        sanitize_names : bool, default: False
+            Whether to convert invalid component names into valid Mechanical
+            APDL names by replacing invalid characters with ``_``, prefixing
+            names that do not start with a letter with ``C_``, and truncating
+            them to 32 characters. Names are always converted to uppercase.
+
         Returns
         -------
         ansys.mapdl.core.mesh_grpc.MeshGrpc or ansys.mapdl.reader.Archive
@@ -167,24 +225,29 @@ class _ExtendedMeshImportMixin(_ExtendedMixinBase):
             If ``mesh`` is not a PyVista dataset.
         ValueError
             If a cell type is unsupported or incompatible with its element
-            type, an ``int`` element type is not defined, an ID array is
-            invalid, or nodes or elements already exist and
-            ``on_conflict="error"``.
+            type, an ``int`` element type is not defined, an attribute or ID
+            array is invalid, a component name is invalid or duplicated, a
+            group contains both elements and dropped lower-dimensional cells,
+            a component references IDs that are not in the mesh, or nodes or
+            elements already exist and ``on_conflict="error"``.
 
         Examples
         --------
-        Load a tetrahedral mesh as ``SOLID185`` elements.
+        Load a tetrahedral mesh as ``SOLID185`` elements with a ``NODE``
+        Mesh Component on its bottom face.
 
         >>> import pyvista as pv
         >>> grid = pv.ImageData(dimensions=(3, 3, 3)).triangulate()
-        >>> mesh = mapdl.load_mesh(grid)
+        >>> fixed = grid.points[:, 2] == 0
+        >>> mesh = mapdl.load_mesh(grid, components={"FIXED": fixed})
         >>> mesh.n_node
         27
 
-        Load quadratic tetrahedra as ``SOLID187`` elements, replacing the mesh.
+        Load quadratic tetrahedra as ``SOLID187`` elements with material 2,
+        replacing the mesh.
 
         >>> tet10 = pv.examples.cells.QuadraticTetrahedron()
-        >>> mapdl.load_mesh(tet10, etype="SOLID187", on_conflict="replace")
+        >>> mapdl.load_mesh(tet10, etype="SOLID187", mat=2, on_conflict="replace")
 
         Append a second mesh that uses an element type already defined.
 
@@ -230,6 +293,15 @@ class _ExtendedMeshImportMixin(_ExtendedMixinBase):
             etype=etype,
             existing_etypes=existing_etypes,
             et_offset=int(self.get_value("ETYP", 0, "NUM", "MAX")),
+            mat=mat,
+            real=real,
+            secnum=secnum,
+            esys=esys,
+            keyopt=keyopt,
+            components=components,
+            include_components=include_components,
+            keep_boundary_elements=keep_boundary_elements,
+            sanitize_names=sanitize_names,
             node_ids=node_ids,
             elem_ids=elem_ids,
         )
