@@ -75,9 +75,11 @@ class _ExtendedMeshExportMixin(_ExtendedMixinBase):
         """Convert the mesh of a gRPC or console session to a grid."""
         from ansys.mapdl.core.mesh._formats import _add_component_masks
         from ansys.mapdl.core.mesh.mesh import _parse_vtk
+        from ansys.mapdl.core.mesh_grpc import MeshGrpc
 
         mesh = self.mesh
-        if hasattr(mesh, "to_pyvista"):
+        # Console sessions expose the legacy ``Mesh`` class, which has no ``to_pyvista``.
+        if isinstance(mesh, MeshGrpc):
             grid = mesh.to_pyvista(
                 include_components=include_components,
                 selected_only=selected_only,
