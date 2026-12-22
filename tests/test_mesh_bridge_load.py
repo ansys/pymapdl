@@ -469,12 +469,36 @@ def test_load_mesh_rejects_ids_above_32_bit_range():
         _ArchiveMapdl().load_mesh(_two_hexes(), elem_ids=[1, 2**31])
 
 
-def test_load_mesh_rejects_non_finite_coordinates():
+@pytest.mark.parametrize("name,count", [("node_ids", 12), ("elem_ids", 2)])
+def test_load_mesh_rejects_unsigned_ids_before_narrowing(name, count):
+    ids = np.arange(1, count + 1, dtype=np.uint64)
+    ids[-1] = np.iinfo(np.uint64).max
+    mapdl = _ArchiveMapdl()
+
+    with pytest.raises(ValueError, match="must not exceed 2147483647"):
+        mapdl.load_mesh(_two_hexes(), **{name: ids})
+    assert mapdl.calls == []
+
+
+def test_load_mesh_rejects_unsigned_metadata_instead_of_omitting_midside():
+    grid = _single_cell(CellType.QUADRATIC_TETRA, 10)
+    ids = np.arange(1, 11, dtype=np.uint64)
+    ids[-1] = np.iinfo(np.uint64).max
+    grid.point_data["ansys_node_num"] = ids
+
+    with pytest.raises(ValueError, match="must not exceed 2147483647"):
+        _ArchiveMapdl().load_mesh(grid)
+
+
+def test_load_mesh_replace_preserves_mesh_on_serialization_error():
     grid = _two_hexes()
     grid.points[0, 0] = np.nan
+    mapdl = _ArchiveMapdl(node_max=8, elem_max=1, components={"OLDN": "NODE"})
 
     with pytest.raises(ValueError, match="must be finite"):
-        _ArchiveMapdl().load_mesh(grid)
+        mapdl.load_mesh(grid, on_conflict="replace")
+    assert mapdl.calls == []
+    assert mapdl.components == {"OLDN": "NODE"}
 
 
 def test_load_mesh_errors_when_mesh_already_exists():

@@ -227,6 +227,13 @@ def _check_compatible(number: int, celltype: int) -> None:
         )
 
 
+def _checked_max_id(ids: NDArray[Any]) -> int:
+    largest = ids.max(initial=0)
+    if largest > _MAX_ID:
+        raise ValueError(f"Node and element IDs must not exceed {_MAX_ID}.")
+    return int(largest)
+
+
 def _stored_ids(values: Any, allow_omitted: bool) -> NDArray[np.int64] | None:
     """Return valid positive unique IDs, with ``-1`` as ``0`` when ``allow_omitted``."""
     if values is None:
@@ -234,6 +241,7 @@ def _stored_ids(values: Any, allow_omitted: bool) -> NDArray[np.int64] | None:
     arr = np.asarray(values)
     if arr.ndim != 1 or not np.array_equal(arr, np.round(arr)):
         return None
+    _checked_max_id(arr)
     ids = arr.astype(np.int64)
     real = ids[ids != -1] if allow_omitted else ids
     if (real <= 0).any() or np.unique(real).size != real.size:
@@ -251,6 +259,7 @@ def _id_argument(values: Any, count: int, name: str) -> NDArray[np.int64]:
         or np.unique(arr).size != count
     ):
         raise ValueError(f"`{name}` must contain {count} unique positive integers.")
+    _checked_max_id(arr)
     return arr.astype(np.int64)
 
 
@@ -517,10 +526,9 @@ def _write_lines(fid: Any, n_rows: int, fmt: Any, breaks: tuple[int, ...] = ()) 
 
 def _write_mesh_archive(data: _MeshData, path: str | Path) -> None:
     """Write ``data`` as a Mesh Archive readable by ``CDREAD,DB``."""
-    largest = max(data.node_ids.max(initial=0), data.elem_ids.max(initial=0))
-    if largest > _MAX_ID:
-        raise ValueError(f"Node and element IDs must not exceed {_MAX_ID}.")
-    width = max(10, len(str(largest)) + 1)
+    node_max = _checked_max_id(data.node_ids)
+    elem_max = _checked_max_id(data.elem_ids)
+    width = max(10, len(str(max(node_max, elem_max))) + 1)
     # LF endings on every platform: remote Linux MAPDL and the reader expect them.
     with open(path, "wb") as fid:
         fid.write(b"/PREP7\n")
@@ -570,7 +578,7 @@ def _write_mesh_archive(data: _MeshData, path: str | Path) -> None:
             records[:, 11:] = data.connectivity
             fid.write(
                 b"EBLOCK,19,SOLID,%d,%d\n(19i%d)\n"
-                % (data.elem_ids.max(), data.elem_ids.size, width)
+                % (elem_max, data.elem_ids.size, width)
             )
             # Rows are grouped by node count, each group in ascending element ID order.
             for n in np.unique(data.nnodes).tolist():

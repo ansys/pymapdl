@@ -69,7 +69,7 @@ class _ExtendedMeshImportMixin(_ExtendedMixinBase):
         self.edele("ALL", mute=True)
         self.ndele("ALL", mute=True)
 
-    def _read_mesh_archive(self, data: "_MeshData") -> None:
+    def _read_mesh_archive(self, data: "_MeshData", *, replace: bool) -> None:
         """Write ``data`` as a Mesh Archive and read it with ``CDREAD,DB``."""
         from ansys.mapdl.core.mesh.bridge import _write_mesh_archive
 
@@ -77,6 +77,9 @@ class _ExtendedMeshImportMixin(_ExtendedMixinBase):
         with tempfile.TemporaryDirectory() as tmpdir:
             path = Path(tmpdir) / f"{name}.cdb"
             _write_mesh_archive(data, path)
+            self.prep7(mute=True)
+            if replace:
+                self._clear_mesh()
             try:
                 self.cdread("DB", str(path))
             finally:
@@ -140,8 +143,9 @@ class _ExtendedMeshImportMixin(_ExtendedMixinBase):
             Behavior when nodes or elements already exist in the database.
 
             * ``"error"``: raise a ``ValueError``.
-            * ``"replace"``: delete all existing elements, nodes, and ``NODE``
-              and ``ELEM`` Mesh Components first.
+            * ``"replace"``: after writing the new archive, delete all existing
+              elements, nodes, and ``NODE`` and ``ELEM`` Mesh Components before
+              reading it.
             * ``"append"``: offset incoming node and element IDs above the
               highest existing IDs.
 
@@ -236,9 +240,7 @@ class _ExtendedMeshImportMixin(_ExtendedMixinBase):
         if on_conflict == "append":
             _offset_ids(data, node_max, elem_max)
 
-        self.prep7(mute=True)
-        if on_conflict == "replace" and (node_max or elem_max):
-            self._clear_mesh()
-        self._read_mesh_archive(data)
+        replace = on_conflict == "replace" and bool(node_max or elem_max)
+        self._read_mesh_archive(data, replace=replace)
         self._reset_cache()
         return self.mesh
