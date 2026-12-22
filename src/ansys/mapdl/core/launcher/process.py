@@ -34,6 +34,7 @@ import subprocess  # nosec B404
 import threading
 import time
 from typing import IO, Callable, Dict, List, Optional, Tuple, Union
+import warnings
 
 from ansys.mapdl.core import LOG
 from ansys.mapdl.core.errors import (
@@ -42,6 +43,7 @@ from ansys.mapdl.core.errors import (
     MapdlDidNotStart,
     NotAvailableLicenses,
 )
+from ansys.mapdl.core.licensing import ALLOWABLE_LICENSES
 
 from .environment import is_wsl
 from .models import LaunchConfig, LaunchMode, ProcessInfo
@@ -476,7 +478,7 @@ def _generate_launch_command(config: LaunchConfig) -> List[str]:
 
     # License type
     if config.license_type:
-        cmd.extend(["-p", str(config.license_type)])
+        cmd.extend(["-p", _license_name(str(config.license_type))])
 
     # Additional switches
     if config.additional_switches:
@@ -488,6 +490,28 @@ def _generate_launch_command(config: LaunchConfig) -> List[str]:
 
     LOG.debug(f"Generated MAPDL command: {' '.join(cmd)}")
     return cmd
+
+
+def _license_name(license_type: str) -> str:
+    """Map a License Type description such as ``"enterprise solver"`` to its license name."""
+    name = license_type.lower().strip()
+    if "preppost" in name:
+        return "preppost"
+    if "enterprise" in name:
+        return "meba" if "solver" in name else "ansys"
+    if "premium" in name:
+        return "mech_2"
+    if "pro" in name:
+        return "mech_1"
+    if name not in ALLOWABLE_LICENSES:
+        warnings.warn(
+            f"The 'license_type' value ('{name}') is not a recognized license name "
+            "or has been deprecated. PyMAPDL still sends it to MAPDL. "
+            f"Recognized license names: {', '.join(ALLOWABLE_LICENSES)}",
+            UserWarning,
+            stacklevel=2,
+        )
+    return name
 
 
 def _start_subprocess(
