@@ -804,11 +804,41 @@ def test_atexit_hook_closes_every_instance_even_if_one_fails():
     failing._close_grpc_channel.side_effect = RuntimeError("channel already broken")
     healthy = MagicMock(spec=MapdlGrpc)
 
-    with patch("ansys.mapdl.core.mapdl_grpc._SUBSCRIBED_INSTANCES", [failing, healthy]):
+    instances = {id(failing): failing, id(healthy): healthy}
+    with patch("ansys.mapdl.core.mapdl_grpc._SUBSCRIBED_INSTANCES", instances):
         _close_grpc_channels_at_exit()
 
     failing._close_grpc_channel.assert_called_once_with(exiting=True)
     healthy._close_grpc_channel.assert_called_once_with(exiting=True)
+
+
+def test_unhashable_subclass_is_subscribed_and_closed_at_exit():
+    """A subclass with ``__hash__ = None`` must still register and close at exit."""
+
+    class _UnhashableMapdl(MapdlGrpc):
+        def __eq__(self, other):
+            return self is other
+
+    assert _UnhashableMapdl.__hash__ is None
+
+    mapdl = _UnhashableMapdl.__new__(_UnhashableMapdl)  # no MAPDL needed
+    mapdl._log = MagicMock()
+    channel = Mock()
+    mapdl._channel = channel
+
+    with patch(
+        "ansys.mapdl.core.mapdl_grpc._SUBSCRIBED_INSTANCES",
+        weakref.WeakValueDictionary(),
+    ):
+        mapdl._subscribe_to_channel()
+        channel.subscribe.assert_called_once()
+        callback = channel.subscribe.call_args[0][0]
+
+        _close_grpc_channels_at_exit()
+
+    channel.unsubscribe.assert_called_once_with(callback)
+    channel.close.assert_called_once()
+    assert mapdl._channel is None
 
 
 class TestConnectivityCancelsInFlightCall:

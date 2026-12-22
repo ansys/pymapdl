@@ -311,7 +311,10 @@ def save_chunks_to_file(
 
 # Instances that subscribed to a gRPC channel, closed at exit by
 # '_close_grpc_channels_at_exit'. Weak, so it never keeps an instance alive.
-_SUBSCRIBED_INSTANCES: "weakref.WeakSet[MapdlGrpc]" = weakref.WeakSet()
+# Keyed by 'id()' so subclasses with '__hash__ = None' can still register.
+_SUBSCRIBED_INSTANCES: "weakref.WeakValueDictionary[int, MapdlGrpc]" = (
+    weakref.WeakValueDictionary()
+)
 
 
 @atexit.register
@@ -325,7 +328,7 @@ def _close_grpc_channels_at_exit() -> None:
     before that, while daemon threads still run. Only the client side is
     released: ``__del__`` still applies ``cleanup_on_exit`` to MAPDL later.
     """
-    for mapdl in list(_SUBSCRIBED_INSTANCES):
+    for mapdl in list(_SUBSCRIBED_INSTANCES.values()):
         try:
             mapdl._close_grpc_channel(exiting=True)
         except Exception:  # nosec B110 - best effort, keep closing the others
@@ -900,8 +903,8 @@ class MapdlGrpc(MapdlBase):
         self._connectivity_callback = connectivity_callback
 
         # Subscribe to channel state changes
+        _SUBSCRIBED_INSTANCES[id(self)] = self
         self._channel.subscribe(connectivity_callback, try_to_connect=True)
-        _SUBSCRIBED_INSTANCES.add(self)
 
     def _track_call(self, call: grpc.Future) -> None:
         """Record ``call`` as the in-flight gRPC call.
