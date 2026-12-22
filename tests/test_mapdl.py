@@ -1862,6 +1862,89 @@ def test_file_command_local(mapdl, cube_solve, tmpdir):
     mapdl.directory = old_path
 
 
+@requires("local")
+def test_file_command_local_path_with_spaces(mapdl, cube_solve, tmp_path):
+    rst_file = os.path.basename(mapdl.result_file)
+    dir_with_space = tmp_path / "dir with space"
+    dir_with_space.mkdir()
+    shutil.copy(mapdl.directory / rst_file, dir_with_space / rst_file)
+
+    mapdl.post1()
+    assert "DATA FILE CHANGED TO FILE" in mapdl.file(str(dir_with_space / rst_file))
+
+
+@requires("local")
+def test_file_command_local_path_with_single_quote(mapdl, cleared, tmp_path):
+    dir_with_quote = tmp_path / "dir o'quote"
+    dir_with_quote.mkdir()
+    rst_file = dir_with_quote / "partb.rst"
+    rst_file.write_text("")
+
+    mapdl.post1()
+    with pytest.raises(ValueError, match="single quote"):
+        mapdl.file(str(rst_file))
+
+
+@requires("local")
+def test_mpread_local_path_with_spaces(mapdl, cleared, tmp_path):
+    mapdl.prep7()
+    mapdl.mp("EX", 1, 123456)
+    mapdl.mpwrite("spacemats", "mp", mat=1)
+    dir_with_space = tmp_path / "dir with space"
+    dir_with_space.mkdir()
+    shutil.copy(mapdl.directory / "spacemats.mp", dir_with_space / "spacemats.mp")
+    mapdl.slashdelete("spacemats", "mp")
+    mapdl.mpdele("ALL", 1)
+
+    mapdl.mpread(str(dir_with_space / "spacemats.mp"))
+
+    assert np.isclose(mapdl.get_value("EX", 1, "TEMP", 0), 123456)
+    mapdl.mpdele("ALL", 1)
+    mapdl.slashdelete("spacemats", "mp")
+
+
+@requires("local")
+def test_mpread_local_file_name_with_spaces(mapdl, cleared, tmp_path):
+    mapdl.prep7()
+    mapdl.mp("EX", 1, 654321)
+    mapdl.mpwrite("spacename", "mp", mat=1)
+    local_dir = tmp_path / "nospace"
+    local_dir.mkdir()
+    shutil.copy(mapdl.directory / "spacename.mp", local_dir / "my mats.mp")
+    mapdl.slashdelete("spacename", "mp")
+    mapdl.mpdele("ALL", 1)
+
+    try:
+        mapdl.mpread(str(local_dir / "my mats.mp"))
+        assert np.isclose(mapdl.get_value("EX", 1, "TEMP", 0), 654321)
+    finally:
+        mapdl.mpdele("ALL", 1)
+        mapdl.slashdelete("my_mats", "mp")
+
+
+@requires("local")
+def test_mpread_local_path_with_single_quote(mapdl, cleared, tmp_path):
+    quoted_dir = tmp_path / "dir_o'q"
+    quoted_dir.mkdir()
+    mp_file = quoted_dir / "user.mp"
+    mp_file.write_text("")
+
+    with pytest.raises(ValueError, match="single quote"):
+        mapdl.mpread(str(mp_file))
+
+
+@requires("local")
+def test_lgwrite_local_path_with_spaces(mapdl, cleared, tmp_path):
+    mapdl.k(1, 0, 0, 0)
+    dir_with_space = tmp_path / "dir with space"
+    dir_with_space.mkdir()
+    log_file = dir_with_space / "mylog.lgw"
+
+    mapdl.lgwrite(str(log_file))
+
+    assert "LGWRITE" in log_file.read_text()
+
+
 def test_file_command_remote(mapdl, cube_solve, tmpdir):
     with pytest.raises(FileNotFoundError):
         mapdl.file("potato")
