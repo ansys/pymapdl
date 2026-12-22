@@ -48,8 +48,7 @@ from typing import TYPE_CHECKING, Any, Dict, Literal, Optional, Tuple, Union
 
 from ansys.mapdl.core import LOG
 from ansys.mapdl.core.constants import SUPPORTED_ANSYS_VERSIONS
-from ansys.mapdl.core.errors import LicenseServerConnectionError
-from ansys.mapdl.core.licensing import LicenseChecker
+from ansys.mapdl.core.licensing import LicenseChecker, get_license_server_failure
 
 from .config import LOCALHOST, MAPDL_DEFAULT_PORT, resolve_launch_config  # noqa: F401
 from .connection import (  # noqa: F401
@@ -188,18 +187,8 @@ def get_default_ansys_version() -> Union[float, Literal[""]]:
 
 def _license_server_note(checker: Optional[LicenseChecker]) -> str:
     """Return the license server failure to append to a launch error."""
-    if checker is None:
-        return ""
-    try:
-        checker.wait(timeout=5)
-        checker.check()
-    except LicenseServerConnectionError as error:
-        return f"\n{error}"
-    except Exception as error:
-        LOG.warning(f"License server check failed: {error}")
-    finally:
-        checker.stop = True
-    return ""
+    failure = get_license_server_failure(checker)
+    return f"\n{failure}" if failure else ""
 
 
 def _launch_mapdl_common(

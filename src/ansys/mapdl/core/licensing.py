@@ -439,6 +439,49 @@ class LicenseChecker:
         return True
 
 
+def get_license_server_failure(
+    checker: Optional[LicenseChecker], timeout: float = 5
+) -> str:
+    """Return the license server failure found by a license checker, if any.
+
+    Wait up to ``timeout`` seconds for the checks of ``checker`` to finish,
+    then stop it. Use this to explain why MAPDL failed to start.
+
+    Parameters
+    ----------
+    checker : LicenseChecker, optional
+        License checker started before launching MAPDL. If ``None``, nothing
+        is checked.
+    timeout : float, default: 5
+        Maximum time in seconds to wait for the checks.
+
+    Returns
+    -------
+    str
+        The license server error message, or an empty string if no license
+        server failure was found.
+
+    Examples
+    --------
+    >>> checker = LicenseChecker()
+    >>> checker.start()
+    >>> get_license_server_failure(checker)
+    ''
+    """
+    if checker is None:
+        return ""
+    try:
+        checker.wait(timeout=timeout)
+        checker.check()
+    except LicenseServerConnectionError as error:
+        return str(error)
+    except Exception as error:
+        LOG.warning(f"License server check failed: {error}")
+    finally:
+        checker.stop = True
+    return ""
+
+
 def get_ansys_license_debug_file_tail(
     licdebug_file: str, start_timeout: int = 10, debug: bool = False
 ) -> Iterator[str]:

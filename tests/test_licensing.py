@@ -395,3 +395,27 @@ def test_wait_timeout_bounds_the_wait():
     release.set()
     checker.wait()
     assert not checker._checkout_thread.is_alive()
+
+
+@pytest.mark.parametrize(
+    "check_effect,expected",
+    [
+        (None, ""),
+        (errors.LicenseServerConnectionError("server down"), "server down"),
+        (RuntimeError("checker crashed"), ""),
+    ],
+)
+def test_get_license_server_failure(check_effect, expected):
+    checker = licensing.LicenseChecker()
+    with (
+        patch.object(checker, "wait") as mock_wait,
+        patch.object(checker, "check", side_effect=check_effect),
+    ):
+        assert licensing.get_license_server_failure(checker, timeout=2) == expected
+
+    mock_wait.assert_called_once_with(timeout=2)
+    assert checker.stop is True
+
+
+def test_get_license_server_failure_without_checker():
+    assert licensing.get_license_server_failure(None) == ""
