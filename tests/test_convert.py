@@ -337,6 +337,11 @@ def test_macro_to_function():
     assert "\n\n\nSLV" in output
 
 
+def test_buffered_get_does_not_request_an_immediate_result():
+    output = convert_apdl_block("/OUT,results,txt\n*GET,n,NODE,0,COUNT\n/OUT,TERM")
+    assert '    mapdl.run("*GET,n,NODE,0,COUNT")' in output
+
+
 def test_out():
     assert "with mapdl.non_interactive" in convert_apdl_block("/OUT,file.txt")
     assert "with mapdl.non_interactive" not in convert_apdl_block("/OUT")

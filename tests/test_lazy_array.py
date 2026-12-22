@@ -57,6 +57,19 @@ def test_resolve_on_array_conversion(mock_mapdl):
     mock_mapdl.parameters.__getitem__.assert_called_once_with("A")
 
 
+def test_cached_access_retries_failed_cleanup_without_downloading_again(mock_mapdl):
+    cleanup = MagicMock(side_effect=[RuntimeError("delete failed"), None])
+    lazy = LazyArray(mock_mapdl, "A", cleanup=cleanup)
+
+    with pytest.raises(RuntimeError, match="delete failed"):
+        lazy.resolve()
+
+    assert lazy[0] == 1.0
+    assert lazy[1] == 2.0
+    assert cleanup.call_count == 2
+    mock_mapdl.parameters.__getitem__.assert_called_once_with("A")
+
+
 def test_resolve_is_cached(mock_mapdl):
     """Repeated usage must only download the parameter once."""
     lazy = LazyArray(mock_mapdl, "A")
