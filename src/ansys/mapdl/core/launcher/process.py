@@ -26,21 +26,27 @@ Functions for launching MAPDL processes, monitoring their status,
 and managing their lifecycle.
 """
 
+from collections import deque
 import os
 from queue import Empty, Queue
 import shlex
 import subprocess  # nosec B404
 import threading
 import time
-from typing import IO, Dict, List, Optional, Tuple, Union
+from typing import IO, Callable, Dict, List, Optional, Tuple, Union
 import warnings
 
 from ansys.mapdl.core import LOG
-from ansys.mapdl.core.errors import LockFileException, MapdlDidNotStart
+from ansys.mapdl.core.errors import (
+    IncorrectMPIConfigurationError,
+    LockFileException,
+    MapdlDidNotStart,
+    NotAvailableLicenses,
+)
 from ansys.mapdl.core.licensing import ALLOWABLE_LICENSES
 
 from .environment import is_wsl
-from .models import LaunchConfig, ProcessInfo
+from .models import LaunchConfig, LaunchMode, ProcessInfo
 
 
 def check_process_is_alive(
@@ -149,6 +155,7 @@ def launch_mapdl_process(config: LaunchConfig, env_vars: Dict[str, str]) -> Proc
         run_location=config.run_location,
         timeout=config.timeout,
         cmd=cmd,
+        output_file=config.mapdl_output,
     )
 
     return ProcessInfo(
@@ -231,6 +238,7 @@ def wait_for_process_ready(
     run_location: str,
     timeout: int,
     cmd: List[str],
+    output_file: Optional[str] = None,
 ) -> None:
     """Wait for MAPDL process to reach ready state.
 
@@ -250,6 +258,9 @@ def wait_for_process_ready(
         Maximum wait time in seconds
     cmd : List[str]
         Command used to launch process (for error messages)
+    output_file : str, optional
+        File that receives the MAPDL stdout and stderr, if any. It is named
+        in the error message instead of the captured output.
 
     Returns
     -------
@@ -282,20 +293,127 @@ def wait_for_process_ready(
     stdout_queue, stdout_monitor_thread = _monitor_stdout(process.stdout)
     process._startup_stdout_thread = stdout_monitor_thread  # type: ignore[attr-defined]
 
-    # Check process alive
-    check_process_is_alive(process, run_location)
+    def check_alive(stdout_read: str = "") -> None:
+        exit_code = process.poll()
+        if exit_code is not None:
+            raise _startup_failure(
+                process,
+                exit_code,
+                cmd,
+                run_location,
+                output_file,
+                stdout_read + _read_exited_std(stdout_queue, stdout_monitor_thread),
+            )
+
+    check_alive()
 
     # Wait for the directory to be ready (handles potential delays in file system availability)
-    _wait_directory_ready(run_location, timeout)
+    _wait_directory_ready(run_location, timeout, check_alive)
 
     # Check error file created
-    _wait_for_error_file(run_location, timeout)
+    _wait_for_error_file(run_location, timeout, check_alive)
 
     # Linux: Check gRPC server message
     if os.name == "posix" and not is_wsl() and stdout_queue is not None:
-        _check_grpc_server_ready(stdout_queue, timeout)
+        _check_grpc_server_ready(stdout_queue, timeout, check_alive)
 
     LOG.info("MAPDL successfully started")
+
+
+def _read_exited_std(queue: Optional[Queue], thread: Optional[threading.Thread]) -> str:
+    """Return what an exited process wrote to a std queue, waiting at most 1 s."""
+    if queue is None or thread is None:
+        return ""
+    thread.join(timeout=1)
+    lines = []
+    while not queue.empty():
+        line = queue.get_nowait()
+        lines.append(line.decode(errors="replace") if isinstance(line, bytes) else line)
+    return "".join(lines)
+
+
+def _startup_failure(
+    process: subprocess.Popen[bytes],
+    exit_code: int,
+    cmd: List[str],
+    run_location: str,
+    output_file: Optional[str],
+    stdout: str,
+) -> MapdlDidNotStart:
+    """Build the error for a MAPDL process that exited during startup."""
+    msg = (
+        f"MAPDL process died during startup with exit code {exit_code}."
+        f"\nRun location: {run_location}"
+        f"\nCommand line used: {' '.join(cmd)}"
+    )
+    if output_file:
+        msg += f"\nMAPDL output was written to: {output_file}"
+    stderr = _read_exited_std(*_create_queue_for_std(process.stderr))
+    error = _classify_failure(msg, stdout + stderr)
+    error.stdout = "\n".join(stdout.splitlines()[-50:])
+    error.stderr = "\n".join(stderr.splitlines()[-50:])
+    return error
+
+
+def _exited_process_failure(
+    config: LaunchConfig, process_info: ProcessInfo
+) -> Optional[MapdlDidNotStart]:
+    """Return the classified error of a local gRPC MAPDL process that has exited, else ``None``."""
+    process = process_info.process
+    if process is None or config.launch_on_hpc or config.mode != LaunchMode.GRPC:
+        return None
+    exit_code = process.poll()
+    if exit_code is None:
+        return None
+    msg = (
+        f"MAPDL process died before the client connected, with exit code {exit_code}."
+        f"\nRun location: {config.run_location}"
+    )
+    output = ""
+    names = [".__tmp__.out", f"{config.jobname}0.err", f"{config.jobname}.err"]
+    paths = [os.path.join(config.run_location, name) for name in names]
+    for path in paths + [config.mapdl_output or ""]:
+        if os.path.isfile(path) and os.path.getsize(path):
+            tail: deque[str] = deque(maxlen=50)
+            with open(path, errors="replace") as file:
+                for line in file:
+                    tail.append(line)
+                    if any(hint[0] in line for hint in _STARTUP_FAILURE_HINTS):
+                        output += line
+            msg += f"\n\nLast lines of {path}:\n{''.join(tail)}"
+    return _classify_failure(msg, output)
+
+
+def _classify_failure(msg: str, output: str) -> MapdlDidNotStart:
+    """Return the startup error matching a known failure in ``output``."""
+    for marker, specific_class, hint in _STARTUP_FAILURE_HINTS:
+        if marker in output:
+            return specific_class(f"{msg}\n\n{hint}")
+    return MapdlDidNotStart(msg)
+
+
+_STARTUP_FAILURE_HINTS: List[Tuple[str, type[MapdlDidNotStart], str]] = [
+    (
+        "ANSYS license not available",
+        NotAvailableLicenses,
+        "The ANSYS license is not available. "
+        "Please ensure that you have a valid license and that the license server is running.\n"
+        "For more information visit: "
+        "https://mapdl.docs.pyansys.com/version/stable/user_guide/troubleshoot.html#licensing-issues",
+    ),
+    (
+        "mpirun: command not found",
+        IncorrectMPIConfigurationError,
+        "The 'mpirun' command was not found. "
+        "Please ensure that MPI is installed and configured correctly.\n"
+        "If you are using a cluster, ensure that the MPI environment is set up properly.\n"
+        "If you are using a local machine, ensure that MPI is installed and the "
+        "'mpirun' command is available in your PATH.\n"
+        "Additionally, make sure that the selected MPI is compatible with your CPU architecture.\n"
+        "For more information visit: "
+        "https://mapdl.docs.pyansys.com/version/stable/user_guide/troubleshoot.html#launching-issues",
+    ),
+]
 
 
 def _generate_launch_command(config: LaunchConfig) -> List[str]:
@@ -607,43 +725,10 @@ def _monitor_stdout(
     return queue, thread
 
 
-def _wait_directory_ready(run_location: str, timeout: int) -> None:
-    """Wait for run_location directory to be ready and accessible.
-
-    Handles delays in file system availability, particularly important for
-    network-mounted drives where directory visibility may be delayed. Polls
-    at 100ms intervals until timeout.
-
-    Parameters
-    ----------
-    run_location : str
-        Directory path to check
-    timeout : int
-        Maximum wait time in seconds
-
-    Returns
-    -------
-    None
-
-    Raises
-    ------
-    MapdlDidNotStart
-        If directory is not ready within timeout
-
-    Examples
-    --------
-    Wait for directory ready:
-
-    >>> from ansys.mapdl.core.launcher.process import _wait_directory_ready
-    >>> _wait_directory_ready("/tmp/mapdl", timeout=10)
-
-    Notes
-    -----
-    - Internal utility function
-    - Polls with 0.1 second sleep intervals
-    - Logs DEBUG message when directory becomes ready
-    - Logs path in error message for debugging
-    """
+def _wait_directory_ready(
+    run_location: str, timeout: int, check_alive: Callable[[], None] = lambda: None
+) -> None:
+    """Wait until ``run_location`` exists, failing early if the process exits."""
     sleep_time = 0.1
     iterations = int(timeout / sleep_time)
 
@@ -651,6 +736,7 @@ def _wait_directory_ready(run_location: str, timeout: int) -> None:
         if os.path.isdir(run_location):
             LOG.debug(f"Run location directory is ready: {run_location}")
             return
+        check_alive()
         time.sleep(sleep_time)
 
     raise MapdlDidNotStart(
@@ -659,43 +745,10 @@ def _wait_directory_ready(run_location: str, timeout: int) -> None:
     )
 
 
-def _wait_for_error_file(run_location: str, timeout: int) -> None:
-    """Wait for MAPDL to create error file (.err) indicating startup.
-
-    The creation of the .err file indicates that MAPDL has successfully
-    initialized. Polls the run_location directory with 100ms intervals.
-
-    Parameters
-    ----------
-    run_location : str
-        MAPDL working directory to monitor
-    timeout : int
-        Maximum wait time in seconds
-
-    Returns
-    -------
-    None
-
-    Raises
-    ------
-    MapdlDidNotStart
-        If error file not created within timeout
-
-    Examples
-    --------
-    Wait for error file:
-
-    >>> from ansys.mapdl.core.launcher.process import _wait_for_error_file
-    >>> _wait_for_error_file("/tmp/mapdl", timeout=30)
-
-    Notes
-    -----
-    - Internal utility function
-    - Checks for any file containing ".err" in name
-    - Polls with 0.1 second sleep intervals
-    - Handles OSError when directory is inaccessible
-    - Logs DEBUG message when file is found
-    """
+def _wait_for_error_file(
+    run_location: str, timeout: int, check_alive: Callable[[], None] = lambda: None
+) -> None:
+    """Wait until MAPDL creates a ``.err`` file, failing early if the process exits."""
     sleep_time = 0.1
     iterations = int(timeout / sleep_time)
 
@@ -709,6 +762,7 @@ def _wait_for_error_file(run_location: str, timeout: int) -> None:
         except OSError as e:
             LOG.debug(f"Error checking directory: {e}")
 
+        check_alive()
         time.sleep(sleep_time)
 
     raise MapdlDidNotStart(
@@ -717,46 +771,12 @@ def _wait_for_error_file(run_location: str, timeout: int) -> None:
     )
 
 
-def _check_grpc_server_ready(stdout_queue: Queue, timeout: int) -> None:
-    """Check for gRPC server ready message in subprocess stdout.
-
-    Reads lines from stdout queue and searches for message indicating
-    MAPDL gRPC server is listening. Must find both "GRPC SERVER" and
-    "Server listening on" patterns.
-
-    Parameters
-    ----------
-    stdout_queue : Queue
-        Queue receiving stdout lines from subprocess
-    timeout : int
-        Maximum wait time in seconds
-
-    Returns
-    -------
-    None
-
-    Raises
-    ------
-    MapdlDidNotStart
-        If server ready message not found within timeout
-
-    Examples
-    --------
-    Check for gRPC server ready:
-
-    >>> from ansys.mapdl.core.launcher.process import _check_grpc_server_ready
-    >>> from queue import Queue
-    >>> queue = Queue()
-    >>> _check_grpc_server_ready(queue, timeout=30)
-
-    Notes
-    -----
-    - Internal utility function, Linux (posix) only
-    - Accumulates stdout output for pattern matching
-    - Polls queue with 0.1 second timeout
-    - Matches patterns: "GRPC SERVER" and "Server listening on"
-    - Logs DEBUG message on success
-    """
+def _check_grpc_server_ready(
+    stdout_queue: Queue,
+    timeout: int,
+    check_alive: Callable[[str], None] = lambda output: None,
+) -> None:
+    """Wait for the gRPC server banner in stdout, failing early if the process exits."""
     start_time = time.time()
     output = ""
 
@@ -777,6 +797,8 @@ def _check_grpc_server_ready(stdout_queue: Queue, timeout: int) -> None:
         if "GRPC SERVER" in output and "Server listening on" in output:
             LOG.debug("MAPDL gRPC server confirmed ready")
             return
+
+        check_alive(output)
 
     raise MapdlDidNotStart(
         f"MAPDL gRPC server did not start within {timeout} seconds. "

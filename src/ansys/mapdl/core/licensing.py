@@ -158,12 +158,27 @@ class LicenseChecker:
         if checkout_license:
             self._checkout_thread = self.checkout_license()
 
-    def wait(self):
-        """Wait until the license checks are complete or have timed out."""
-        if self._lic_file_thread is not None:
-            self._lic_file_thread.join()
-        if self._checkout_thread is not None:
-            self._checkout_thread.join()
+    def wait(self, timeout: float | None = None) -> None:
+        """Wait until the license checks are complete or have timed out.
+
+        Parameters
+        ----------
+        timeout : float, optional
+            Maximum time in seconds to wait for all the checks. By default,
+            wait until they finish.
+
+        Examples
+        --------
+        >>> checker = LicenseChecker()
+        >>> checker.start()
+        >>> checker.wait(timeout=5)
+        """
+        deadline = None if timeout is None else time.time() + timeout
+        for thread in (self._lic_file_thread, self._checkout_thread):
+            if thread is not None:
+                thread.join(
+                    None if deadline is None else max(0, deadline - time.time())
+                )
 
     def check(self) -> bool:
         """Report if the license checkout or license check was successful.
@@ -422,6 +437,49 @@ class LicenseChecker:
                 raise LicenseServerConnectionError(output)
 
         return True
+
+
+def get_license_server_failure(
+    checker: Optional[LicenseChecker], timeout: float = 5
+) -> str:
+    """Return the license server failure found by a license checker, if any.
+
+    Wait up to ``timeout`` seconds for the checks of ``checker`` to finish,
+    then stop it. Use this to explain why MAPDL failed to start.
+
+    Parameters
+    ----------
+    checker : LicenseChecker, optional
+        License checker started before launching MAPDL. If ``None``, nothing
+        is checked.
+    timeout : float, default: 5
+        Maximum time in seconds to wait for the checks.
+
+    Returns
+    -------
+    str
+        The license server error message, or an empty string if no license
+        server failure was found.
+
+    Examples
+    --------
+    >>> checker = LicenseChecker()
+    >>> checker.start()
+    >>> get_license_server_failure(checker)
+    ''
+    """
+    if checker is None:
+        return ""
+    try:
+        checker.wait(timeout=timeout)
+        checker.check()
+    except LicenseServerConnectionError as error:
+        return str(error)
+    except Exception as error:
+        LOG.warning(f"License server check failed: {error}")
+    finally:
+        checker.stop = True
+    return ""
 
 
 def get_ansys_license_debug_file_tail(

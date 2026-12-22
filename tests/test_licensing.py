@@ -375,3 +375,47 @@ def test__checkout_license(license_checker):
 def test_verbose_deprecating():
     with pytest.raises(DeprecationWarning):
         licensing.LicenseChecker(verbose=True)
+
+
+def test_wait_timeout_bounds_the_wait():
+    import threading
+
+    release = threading.Event()
+    checker = licensing.LicenseChecker()
+    checker._lic_file_thread = threading.Thread(target=release.wait, daemon=True)
+    checker._checkout_thread = threading.Thread(target=release.wait, daemon=True)
+    checker._lic_file_thread.start()
+    checker._checkout_thread.start()
+
+    start = time.time()
+    checker.wait(timeout=0.2)
+    assert time.time() - start < 5
+    assert checker._lic_file_thread.is_alive()
+
+    release.set()
+    checker.wait()
+    assert not checker._checkout_thread.is_alive()
+
+
+@pytest.mark.parametrize(
+    "check_effect,expected",
+    [
+        (None, ""),
+        (errors.LicenseServerConnectionError("server down"), "server down"),
+        (RuntimeError("checker crashed"), ""),
+    ],
+)
+def test_get_license_server_failure(check_effect, expected):
+    checker = licensing.LicenseChecker()
+    with (
+        patch.object(checker, "wait") as mock_wait,
+        patch.object(checker, "check", side_effect=check_effect),
+    ):
+        assert licensing.get_license_server_failure(checker, timeout=2) == expected
+
+    mock_wait.assert_called_once_with(timeout=2)
+    assert checker.stop is True
+
+
+def test_get_license_server_failure_without_checker():
+    assert licensing.get_license_server_failure(None) == ""
