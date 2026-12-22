@@ -58,9 +58,7 @@ class _ExtendedSelectionCommandsMixin(_ExtendedMixinBase):
         str
             Command output from MAPDL.
         """
-        sel_func = getattr(
-            super(), "vsel"
-        )  # using super() inside the wrapped function confuses the references
+        sel_func = getattr(super(), "vsel")
 
         @allow_pickable_entities(entity="volu", plot_function="vplot")
         @allow_iterables_vmin(entity="volume")
@@ -80,9 +78,7 @@ class _ExtendedSelectionCommandsMixin(_ExtendedMixinBase):
         str
             Command output from MAPDL.
         """
-        sel_func = getattr(
-            super(), "nsel"
-        )  # using super() inside the wrapped function confuses the references
+        sel_func = getattr(super(), "nsel")
 
         @allow_pickable_entities()
         @allow_iterables_vmin(entity="node")
@@ -102,9 +98,7 @@ class _ExtendedSelectionCommandsMixin(_ExtendedMixinBase):
         str
             Command output from MAPDL.
         """
-        sel_func = getattr(
-            super(), "esel"
-        )  # using super() inside the wrapped function confuses the references
+        sel_func = getattr(super(), "esel")
 
         @allow_pickable_entities(entity="elem", plot_function="eplot")
         @allow_iterables_vmin(entity="elem")
@@ -124,9 +118,7 @@ class _ExtendedSelectionCommandsMixin(_ExtendedMixinBase):
         str
             Command output from MAPDL.
         """
-        sel_func = getattr(
-            super(), "ksel"
-        )  # using super() inside the wrapped function confuses the references
+        sel_func = getattr(super(), "ksel")
 
         @allow_pickable_entities(entity="kp", plot_function="kplot")
         @allow_iterables_vmin(entity="kp")
@@ -146,9 +138,7 @@ class _ExtendedSelectionCommandsMixin(_ExtendedMixinBase):
         str
             Command output from MAPDL.
         """
-        sel_func = getattr(
-            super(), "lsel"
-        )  # using super() inside the wrapped function confuses the references
+        sel_func = getattr(super(), "lsel")
 
         @allow_pickable_entities(entity="line", plot_function="lplot")
         @allow_iterables_vmin(entity="line")
@@ -168,9 +158,7 @@ class _ExtendedSelectionCommandsMixin(_ExtendedMixinBase):
         str
             Command output from MAPDL.
         """
-        sel_func = getattr(
-            super(), "asel"
-        )  # using super() inside the wrapped function confuses the references
+        sel_func = getattr(super(), "asel")
 
         @allow_pickable_entities(entity="area", plot_function="aplot")
         @allow_iterables_vmin(entity="area")

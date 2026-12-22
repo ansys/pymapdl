@@ -78,6 +78,11 @@ class _ExtendedFileCommandsMixin(_ExtendedMixinBase):
     def use(self, *args, **kwargs):
         """Wrap the use command.
 
+        ``name`` is uploaded if it is a local file. If it is neither a local
+        nor a remote file, it is assumed to be a macro block in a library set
+        by ``ulib``. MAPDL cannot be queried for that beforehand, so this only
+        logs a warning, and MAPDL raises an error if the macro is missing.
+
         Parameters
         ----------
         *args : tuple
@@ -90,10 +95,6 @@ class _ExtendedFileCommandsMixin(_ExtendedMixinBase):
         str
             Command output from MAPDL.
         """
-        # Because of `name` can be a macro file or a macro block on a macro library
-        # file, we are going to test if the file exists locally first, then remote,
-        # and if not, silently assume that it is a macro in a macro library.
-        # I do not think there is a way to check if the macro exists before use it.
         if "name" in kwargs:
             name = kwargs.pop("name")
         else:
@@ -103,37 +104,31 @@ class _ExtendedFileCommandsMixin(_ExtendedMixinBase):
 
         base_name = os.path.basename(name)
 
-        # Check if it is a file local
         if os.path.exists(name):
             self.upload(name)
 
         elif base_name in self.list_files():
-            # the file exists in the MAPDL working directory, so do nothing.
             pass
 
         else:
             if os.path.dirname(name):
-                # It seems you provided a path (or something like that)
                 raise FileNotFoundError(
                     f"The name supplied to 'mapdl.use' ('{name}') is not a file in the Python "
                     "working directory, nor in the MAPDL working directory. "
                 )
-            # Preferring logger.warning over warn (from warnings), since it is less intrusive.
             self._log.warning(
                 f"The name supplied to 'mapdl.use' ('{name}') is not a file in the Python "
                 "working directory, nor in the MAPDL working directory. "
                 "PyMAPDL will assume it is a macro block inside a macro library "
                 "file previously defined using 'mapdl.ulib'."
             )
-            # If MAPDL cannot find named macro file, it will throw a runtime error.
 
-        # Update arg because the path is no longer needed
         args = (base_name, *args[1:])
 
         with self.non_interactive:
             super().use(*args, **kwargs)
 
-        return self._response  # returning last response
+        return self._response
 
     @wraps(_MapdlCore.mpwrite)
     def mpwrite(
@@ -221,9 +216,7 @@ class _ExtendedFileCommandsMixin(_ExtendedMixinBase):
         fname = self._get_file_path(fname, kwargs.get("progress_bar", False))
         file_, ext_, path_ = self._decompose_fname(fname)
         with self.non_interactive:
-            # Use not interactive to avoid gRPC issues. See #975
             if self._local:
-                # If local, we can use the full path
                 super().mpread(fname=path_ / file_, ext=ext_, lib=lib, **kwargs)
             else:
                 super().mpread(fname=file_, ext=ext_, lib=lib, **kwargs)
@@ -244,12 +237,12 @@ class _ExtendedFileCommandsMixin(_ExtendedMixinBase):
         except MapdlCommandIgnoredError as e:
             raise IncorrectWorkingDirectory(e.args[0])
 
-        self._path = self._wrap_directory(args[0])  # caching
+        self._path = self._wrap_directory(args[0])
         return output
 
     @wraps(_MapdlCore.list)
     def list(self, filename, ext=""):
-        if hasattr(self, "_local"):  # gRPC
+        if hasattr(self, "_local"):
             if not self._local:
                 return self._download_as_raw(filename).decode()
 
@@ -267,11 +260,8 @@ class _ExtendedFileCommandsMixin(_ExtendedMixinBase):
         if not fname:
             fname = self.jobname
 
-        fname = self._get_file_name(
-            fname=fname, ext=ext, default_extension="parm"
-        )  # Although documentation says `PARM`
+        fname = self._get_file_name(fname=fname, ext=ext, default_extension="parm")
 
-        # Getting the path for local/remote
         filename = self._get_file_path(fname, progress_bar=False)
 
         return self.input(filename)
@@ -290,10 +280,8 @@ class _ExtendedFileCommandsMixin(_ExtendedMixinBase):
             file_, ext_, _ = self._decompose_fname(fname)
             fname_ = self._get_file_name(fname=file_, ext=ext_)
 
-        # generate the log and download if necessary
         output = super().lgwrite(fname=fname_, ext="", kedit=kedit, **kwargs)
 
-        # Let's download the file to the location
         if self.is_local:
             src = pathlib.Path(self.directory / fname_)
             dst = pathlib.Path(fname).resolve()
@@ -302,12 +290,9 @@ class _ExtendedFileCommandsMixin(_ExtendedMixinBase):
                 shutil.copy(src, fname)
         else:
             self._download(fname_, fname)
-        fname_ = fname  # Update path
+        fname_ = fname
 
-        # remove extra grpc /OUT commands
         REMOVE_LINES = ("/OUT",)
-        # Matches "/OUT,anstmp" followed by nothing or by any arguments, such as
-        # "/OUT,anstmp,,,,FILE" (MAPDL 27.2+), but not "/OUT,anstmp_other".
         REMOVE_LINES_REGEX = re.compile(r"^/OUT,\s*anstmp\s*(,.*)?$", re.IGNORECASE)
         REMOVE_LINES_STARTING = (
             "*SET,__PYMAPDL_SESSION_ID__",
@@ -358,7 +343,6 @@ class _ExtendedFileCommandsMixin(_ExtendedMixinBase):
     ):
         """Wrapping *VWRITE"""
 
-        # cannot be run in interactive mode
         if not self._store_commands:
             raise MapdlRuntimeError(
                 "*VWRITE cannot run interactively.  \n\nPlease use "
@@ -394,7 +378,6 @@ class _ExtendedFileCommandsMixin(_ExtendedMixinBase):
     ):
         """Wrapping *MWRITE"""
 
-        # cannot be run in interactive mode
         if not self._store_commands:
             raise MapdlRuntimeError(
                 "*MWRITE cannot run interactively.  \n\nPlease use "
