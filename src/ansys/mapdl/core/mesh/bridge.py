@@ -331,6 +331,7 @@ def _cell_attribute(
             and stored.shape == (n_cells,)
             and np.array_equal(stored, np.round(stored))
             and (stored >= minimum).all()
+            and (stored <= _MAX_ID).all()
         ):
             return stored.astype(np.int64)
         return np.full(n_cells, default, np.int64)
@@ -344,8 +345,8 @@ def _cell_attribute(
             f"`{name}` must be an integer or a sequence of {n_cells} integers "
             "(one per element)."
         )
-    if (arr < minimum).any():
-        raise ValueError(f"`{name}` values must be greater than or equal to {minimum}.")
+    if ((arr < minimum) | (arr > _MAX_ID)).any():
+        raise ValueError(f"`{name}` values must be between {minimum} and {_MAX_ID}.")
     return np.broadcast_to(arr, (n_cells,)).astype(np.int64)
 
 
@@ -458,6 +459,11 @@ def _drop_boundary_cells(
             )
         points = cells.point_mask(dropped, n_points)
         if key in point_data:
+            if not _is_mask(point_data[key]):
+                raise ValueError(
+                    f"Boundary cell group {key!r} becomes a NODE component, but point "
+                    f"array {key!r} is not a component mask. Rename one of them."
+                )
             points |= point_data[key].astype(bool)
         point_data[key] = points
         del kept.cell_data[key]
@@ -539,21 +545,25 @@ def _collect_components(
     origin: dict[str, tuple[str, Any]] = {}
     for source, key, kind, values in sources:
         name = _component_name(key, sanitize_names)
-        if name in result:
+        ids = _component_ids(
+            kind, values, point_ids if kind == "NODE" else elem_ids, key
+        )
+        if not ids.size:
+            continue
+        # Explicit sources come last, so a different source means explicit replaces embedded.
+        if name in result and origin[name][0] == source:
             if result[name][0] != kind:
                 raise ValueError(
                     f"Mesh Component name {name!r} is used for both NODE and ELEM "
                     "components; Mechanical APDL shares one component namespace."
                 )
-            if origin[name][0] == source:
-                raise ValueError(
-                    f"Mesh Component names {origin[name][1]!r} and {key!r} both map "
-                    f"to {name!r}."
-                )
-        ids = point_ids if kind == "NODE" else elem_ids
-        result[name] = (kind, _component_ids(kind, values, ids, key))
+            raise ValueError(
+                f"Mesh Component names {origin[name][1]!r} and {key!r} both map "
+                f"to {name!r}."
+            )
+        result[name] = (kind, ids)
         origin[name] = (source, key)
-    return {name: comp for name, comp in result.items() if comp[1].size}
+    return result
 
 
 def _connectivity(

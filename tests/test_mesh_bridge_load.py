@@ -566,8 +566,9 @@ def test_load_mesh_assigns_scalar_and_per_element_attributes():
     "kwargs,match",
     [
         ({"mat": [1, 2, 3]}, "`mat` must be an integer or a sequence of 2"),
-        ({"real": 0}, "`real` values must be greater than or equal to 1"),
-        ({"esys": -1}, "`esys` values must be greater than or equal to 0"),
+        ({"real": 0}, "`real` values must be between 1 and 2147483647"),
+        ({"esys": -1}, "`esys` values must be between 0 and 2147483647"),
+        ({"mat": 2**32 + 7}, "`mat` values must be between 1 and 2147483647"),
         ({"secnum": 1.5}, "`secnum` must be an integer"),
         ({"keyopt": {19: 1}}, "`keyopt` must map KEYOPT numbers"),
     ],
@@ -617,6 +618,37 @@ def test_load_mesh_explicit_components_replace_embedded_ones_and_can_skip_embedd
 
     assert {k: v.tolist() for k, v in mesh.node_components.items()} == {"FIXED": [2]}
     assert mesh.element_components == {}
+
+
+def test_load_mesh_ignores_oversized_stored_attributes():
+    grid = _two_hexes()
+    grid.cell_data["ansys_material_type"] = np.array([2**32 + 7, 3], np.int64)
+
+    mesh = _ArchiveMapdl().load_mesh(grid)
+
+    np.testing.assert_array_equal(mesh.material_type, [1, 1])
+
+
+def test_load_mesh_explicit_components_replace_embedded_ones_of_another_kind():
+    grid = _two_hexes()
+    grid.point_data["GROUP"] = np.ones(grid.n_points, bool)
+
+    mesh = _ArchiveMapdl().load_mesh(grid, components={"GROUP": ("ELEM", [1])})
+
+    assert mesh.node_components == {}
+    assert mesh.element_components["GROUP"].tolist() == [1]
+
+
+def test_load_mesh_discards_empty_components_before_collision_checks():
+    grid = _two_hexes()
+    grid.point_data["empty"] = np.zeros(grid.n_points, bool)
+    grid.point_data["EMPTY"] = np.zeros(grid.n_points, bool)
+    grid.point_data["CORE"] = np.zeros(grid.n_points, bool)
+
+    mesh = _ArchiveMapdl().load_mesh(grid, components={"CORE": ("ELEM", [2])})
+
+    assert mesh.node_components == {}
+    assert mesh.element_components["CORE"].tolist() == [2]
 
 
 def test_load_mesh_sanitizes_component_names():
@@ -718,6 +750,26 @@ def test_load_mesh_rejects_groups_spanning_kept_and_boundary_cells():
     with pytest.raises(ValueError, match="'MIXED' contains both"):
         _ArchiveMapdl().load_mesh(grid)
     assert _ArchiveMapdl().load_mesh(grid, include_components=False).n_elem == 2
+
+
+@pytest.mark.parametrize(
+    "values", [lambda n: np.arange(n), lambda n: np.ones((n, 3), bool)]
+)
+def test_load_mesh_rejects_boundary_groups_colliding_with_point_data(values):
+    grid = _hexes_with_boundary_quad()
+    grid.point_data["FIXED"] = values(grid.n_points)
+
+    with pytest.raises(ValueError, match="point array 'FIXED' is not a component mask"):
+        _ArchiveMapdl().load_mesh(grid)
+
+
+def test_load_mesh_merges_boundary_groups_with_point_masks():
+    grid = _hexes_with_boundary_quad()
+    grid.point_data["FIXED"] = np.isin(np.arange(grid.n_points), [1])
+
+    mesh = _ArchiveMapdl().load_mesh(grid)
+
+    assert mesh.node_components["FIXED"].tolist() == [1, 2, 4, 7, 10]
 
 
 def test_load_mesh_keeps_mixed_dimensions_carried_by_element_type_metadata():
