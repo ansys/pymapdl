@@ -25,6 +25,7 @@
 import os
 import shutil
 import socket
+import threading
 import time
 from typing import Any, Dict, List, Optional, Union
 import warnings
@@ -234,6 +235,7 @@ class MapdlPool:
         self._spawn_kwargs: Dict[str, Any] = kwargs
         self._spawning_i: int = 0
         self._exiting_i: int = 0
+        self._spawn_threads: set[threading.Thread] = set()
         self._override = override
 
         # Getting IP from env var
@@ -613,10 +615,11 @@ class MapdlPool:
                     try:
                         self._exiting_i += 1
                         instance.exit()
-                    except Exception:
+                    except Exception as e:
                         LOG.error(
                             f"Failed to close instance due to:\n{e}", exc_info=True
                         )
+                    finally:
                         self._exiting_i -= 1
 
             else:
@@ -830,7 +833,6 @@ class MapdlPool:
         >>> pool.exit()
         """
         self._active = False  # kills any active instance restart
-        self._spawning_i = 0  # Avoid respawning
 
         @threaded
         def threaded_exit(index, instance):
@@ -852,6 +854,18 @@ class MapdlPool:
 
         if block:
             [thread.join() for thread in threads]
+            # In-flight spawns exit their own instance once they see ``_active``
+            # is False; wait for them so no MAPDL outlives a blocking exit.
+            # The monitor goes first because it can still start a spawn.
+            # Skipped when called from the monitor or a spawn: the monitor joins
+            # its spawn, so waiting on it from there would deadlock.
+            monitor = getattr(self, "_pool_monitor_thread", None)
+            current = threading.current_thread()
+            if current is not monitor and current not in self._spawn_threads:
+                if monitor:
+                    monitor.join()
+                for thread in list(self._spawn_threads):
+                    thread.join()
 
     def increase(self, n: int = 1) -> None:
         """Add instances to the pool.
@@ -1100,42 +1114,63 @@ class MapdlPool:
         run_location: Optional[str] = None,
     ):
         """Spawn a mapdl instance at an index"""
-        # create a new temporary directory for each instance
+        # Register before checking ``_active``: a concurrent exit(block=True)
+        # either joins this thread or this thread sees the pool is inactive.
+        self._spawn_threads.add(threading.current_thread())
         self._spawning_i += 1
+        try:
+            if not self._active:
+                return
 
-        if not run_location:
-            run_location = create_temp_dir(self._root_dir, name=name)
+            # create a new temporary directory for each instance
+            if not run_location:
+                run_location = create_temp_dir(self._root_dir, name=name)
 
-        self._instances[index] = launch_mapdl(
-            exec_file=exec_file,
-            run_location=run_location,
-            port=port,
-            ip=ip,
-            override=True,
-            start_instance=start_instance,
-            on_pool=True,
-            **self._spawn_kwargs,
-        )
+            mapdl = launch_mapdl(
+                exec_file=exec_file,
+                run_location=run_location,
+                port=port,
+                ip=ip,
+                override=True,
+                start_instance=start_instance,
+                on_pool=True,
+                **self._spawn_kwargs,
+            )
 
-        # Waiting for the instance being fully initialized.
-        # This is introduce to mitigate #2173
-        timeout_end = time.time() + timeout
+            # Store before checking: an exit() racing with this spawn then either
+            # sees the instance or leaves ``_active`` False for the check below.
+            self._instances[index] = mapdl
+            if not self._active:
+                try:
+                    mapdl.exit()
+                except Exception as e:
+                    LOG.error(
+                        f"Failed to exit instance {index} spawned after pool exit:\n{e}",
+                        exc_info=True,
+                    )
+                self._instances[index] = None
+                return
 
-        while timeout_end > time.time():
-            if self.is_initialized(index):
-                break
-            time.sleep(0.1)
-        else:
-            if not self.is_initialized(index):
-                raise TimeoutError(
-                    f"The instance running at {ip}:{port} could not be started."
-                )
+            # Waiting for the instance being fully initialized.
+            # This is introduce to mitigate #2173
+            timeout_end = time.time() + timeout
 
-        # LOG.debug("Spawned instance %d. Name '%s'", index, name)
-        if pbar is not None:
-            pbar.update(1)  # type: ignore[attr-defined]
+            while timeout_end > time.time():
+                if self.is_initialized(index):
+                    break
+                time.sleep(0.1)
+            else:
+                if not self.is_initialized(index):
+                    raise TimeoutError(
+                        f"The instance running at {ip}:{port} could not be started."
+                    )
 
-        self._spawning_i -= 1
+            # LOG.debug("Spawned instance %d. Name '%s'", index, name)
+            if pbar is not None:
+                pbar.update(1)  # type: ignore[attr-defined]
+        finally:
+            self._spawning_i -= 1
+            self._spawn_threads.discard(threading.current_thread())
 
     def is_initialized(self, index):
         """Check if the instance is initialized"""
@@ -1159,9 +1194,8 @@ class MapdlPool:
                     continue
 
                 if instance._exited:
+                    self._spawning_i += 1
                     try:
-                        self._spawning_i += 1
-
                         self._spawn_mapdl(
                             index,
                             port=instance.port,
@@ -1174,6 +1208,7 @@ class MapdlPool:
 
                     except Exception as e:
                         LOG.error(e, exc_info=True)
+                    finally:
                         self._spawning_i -= 1
 
             time.sleep(refresh)

@@ -31,15 +31,12 @@ import weakref
 
 from ansys.api.mapdl.v0 import mapdl_pb2 as pb_types
 import grpc
+from grpc._channel import _InactiveRpcError
 import pytest
 
+from ansys.mapdl.core._mapdl_grpc.connection import _close_grpc_channels_at_exit
 from ansys.mapdl.core.errors import MapdlExitedError
-from ansys.mapdl.core.mapdl_grpc import (
-    MapdlGrpc,
-    MapdlRuntimeError,
-    _close_grpc_channels_at_exit,
-    _InactiveRpcError,
-)
+from ansys.mapdl.core.mapdl_grpc import MapdlGrpc, MapdlRuntimeError
 
 
 def _make_mock_mapdl():
@@ -87,6 +84,45 @@ def test_gc_cleanup_releases_local_process_without_server_rpc():
     MapdlGrpc._release_resources(client, cleanup_loggers=False)
 
     client._close_process.assert_called_once()
+    assert client._exited is True
+
+
+def _inactive_rpc_error(code):
+    return grpc._channel._InactiveRpcError(
+        grpc._channel._RPCState((), None, None, code, "")
+    )
+
+
+@pytest.mark.parametrize(
+    "code, refused",
+    [(grpc.StatusCode.UNIMPLEMENTED, True), (grpc.StatusCode.UNAVAILABLE, False)],
+)
+def test_ctrl_exit_raises_only_when_refused(code, refused):
+    """A dropped connection means MAPDL exited; UNIMPLEMENTED means it refused (#4879)."""
+    client = _make_mock_mapdl()
+    client._stub = MagicMock()
+    client._stub.Ctrl.side_effect = _inactive_rpc_error(code)
+    client._ctrl_exit = lambda *args: MapdlGrpc._ctrl_exit(client, *args)
+
+    if refused:
+        with pytest.raises(grpc.RpcError):
+            MapdlGrpc._ctrl_raw(client, "EXIT")
+    else:
+        assert MapdlGrpc._ctrl_raw(client, "EXIT") is None
+
+
+def test_remote_release_warns_when_exit_fails():
+    client = _make_mock_mapdl()
+    client._exited = False
+    client._local = False
+    client._mapdl_on_hpc = False
+    client._remote_instance = None
+    client.transport_mode = "insecure"
+    client._exit_mapdl.side_effect = _inactive_rpc_error(grpc.StatusCode.UNIMPLEMENTED)
+
+    with pytest.warns(UserWarning, match="MAPDL may still be running"):
+        MapdlGrpc._release_resources(client)
+
     assert client._exited is True
 
 
@@ -805,7 +841,9 @@ def test_atexit_hook_closes_every_instance_even_if_one_fails():
     healthy = MagicMock(spec=MapdlGrpc)
 
     instances = {id(failing): failing, id(healthy): healthy}
-    with patch("ansys.mapdl.core.mapdl_grpc._SUBSCRIBED_INSTANCES", instances):
+    with patch(
+        "ansys.mapdl.core._mapdl_grpc.connection._SUBSCRIBED_INSTANCES", instances
+    ):
         _close_grpc_channels_at_exit()
 
     failing._close_grpc_channel.assert_called_once_with(exiting=True)
@@ -827,7 +865,7 @@ def test_unhashable_subclass_is_subscribed_and_closed_at_exit():
     mapdl._channel = channel
 
     with patch(
-        "ansys.mapdl.core.mapdl_grpc._SUBSCRIBED_INSTANCES",
+        "ansys.mapdl.core._mapdl_grpc.connection._SUBSCRIBED_INSTANCES",
         weakref.WeakValueDictionary(),
     ):
         mapdl._subscribe_to_channel()
@@ -1038,7 +1076,8 @@ class TestCtrlExitHardTimeout:
         dummy = self._Dummy(stub)
 
         with patch(
-            "ansys.mapdl.core.mapdl_grpc.sys.is_finalizing", return_value=finalizing
+            "ansys.mapdl.core._mapdl_grpc.health.sys.is_finalizing",
+            return_value=finalizing,
         ):
             dummy._ctrl("exit")
 
@@ -1053,7 +1092,7 @@ class TestCtrlExitHardTimeout:
 
         with (
             patch(
-                "ansys.mapdl.core.mapdl_grpc.sys.is_finalizing",
+                "ansys.mapdl.core._mapdl_grpc.health.sys.is_finalizing",
                 return_value=finalizing,
             ),
             pytest.raises(ValueError, match="boom"),
@@ -1072,7 +1111,8 @@ class TestCtrlExitHardTimeout:
 
         try:
             with patch(
-                "ansys.mapdl.core.mapdl_grpc.CTRL_EXIT_HARD_TIMEOUT_BUFFER_S", 0.1
+                "ansys.mapdl.core._mapdl_grpc.health.CTRL_EXIT_HARD_TIMEOUT_BUFFER_S",
+                0.1,
             ):
                 start = time.monotonic()
                 dummy._ctrl("exit", timeout=0.1)
@@ -1089,8 +1129,13 @@ class TestCtrlExitHardTimeout:
         dummy = self._Dummy(stub)
 
         with (
-            patch("ansys.mapdl.core.mapdl_grpc.sys.is_finalizing", return_value=True),
-            patch("ansys.mapdl.core.mapdl_grpc.threading.Thread") as mock_thread,
+            patch(
+                "ansys.mapdl.core._mapdl_grpc.health.sys.is_finalizing",
+                return_value=True,
+            ),
+            patch(
+                "ansys.mapdl.core._mapdl_grpc.health.threading.Thread"
+            ) as mock_thread,
         ):
             dummy._ctrl("exit")
 
