@@ -62,7 +62,12 @@ Supported Python: 3.12 - 3.14.
       do_something()
   ```
 
-- Comment only what needs clarification. Docstrings carry the explanation.
+- In `src/ansys/mapdl/core/`, delete narration. Record decisions in
+  [docs/adr](docs/adr/README.md) and link each at the decision site with a
+  bare `# ADR-0004` pointer. Test checkable constraints. Keep a short reason
+  only when neither fits. Fix workarounds or open issues instead of excusing
+  them. Preserve license headers, tool directives and Sphinx `#:` docs.
+  After removing frozen comments, run `python .ci/check_no_comments.py --update`.
 
 ## Docstrings
 
@@ -201,10 +206,14 @@ Writing one by hand causes duplicates and conflicts.
 
 ## Branches, commits, and pull requests
 
-Branches use `prefix/`, commits and pull request titles use `prefix:`. Allowed
-prefixes: `build`, `ci`, `docs`, `feat`, `fix`, `maint`, `perf`, `refactor`,
-`release`, `revert`, `testing` (plus `chore:` for commits and `junk/` for
-throwaway branches).
+Pull request titles and commits use a conventional-commit `type:` prefix. CI
+(`ansys/actions/check-pr-title` and `doc-changelog`) accepts only: `build`,
+`chore`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `revert`, `style`,
+`test`. Anything else (for example `maint:` or `testing:`) fails the changelog
+job; use `chore:` for maintenance and `test:` for tests.
+
+Branches use `prefix/`: the same types, plus `maint/`, `testing/`, `release/`,
+and `junk/` for throwaway branches.
 
 ## Specialized agents
 
