@@ -27,7 +27,7 @@ import weakref
 from ansys.mapdl.core._mapdl_core import _CoreMixinBase
 from ansys.mapdl.core.errors import MapdlRuntimeError
 
-MAX_COMMAND_LENGTH = 600  # actual is 640, but seems to fail above 620
+MAX_COMMAND_LENGTH = 600
 
 
 class _ChainCommandsContext:

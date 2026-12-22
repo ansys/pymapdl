@@ -62,8 +62,6 @@ class _ExtendedParsedCommandsMixin(_ExtendedMixinBase):
 
     @wraps(_MapdlCore.aflist)
     def aflist(self, **kwargs):
-        # Running in non-interactive to avoid the `aflist.tmp` command being locked
-        # because of `/INPUT` issue on MAPDL side. See #4390 for more details.
         with self.non_interactive:
             return super().aflist(**kwargs)
 

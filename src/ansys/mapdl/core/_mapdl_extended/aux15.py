@@ -76,9 +76,7 @@ class _ExtendedImportCommandsMixin(_ExtendedMixinBase):
         name, extension, path = self._decompose_fname(fname)
 
         path = "" if path == path.parent else str(path)
-
-        # wrapping path in single quotes because of #2286
-        path = f"'{path}'"
+        path = f"'{path}'"  # MAPDL CAD imports require quoted paths (#2286).
         self.finish()
         return super().cat5in(
             name=name,
@@ -98,14 +96,10 @@ class _ExtendedImportCommandsMixin(_ExtendedMixinBase):
         fname = self._get_file_name(fname=fname, ext=ext)
         filename = self._get_file_path(fname, progress_bar=False)
 
-        # Entering aux15 preprocessor
         self.aux15()
 
         if " " not in fname:
             return super().igesin(fname=filename, **kwargs)
-
-        # Bug in reading file paths with whitespaces.
-        # https://github.com/ansys/pymapdl/issues/1601
 
         msg_ = f"Applying \\IGESIN whitespace patch.\nSee #1601 issue in PyMAPDL repository.\nReading file {fname}"
         self.input_strings("\n".join([f"! {each}" for each in msg_.splitlines()]))
@@ -115,7 +109,7 @@ class _ExtendedImportCommandsMixin(_ExtendedMixinBase):
         self.input_strings(cmd)
 
         out = super().igesin(fname="__iges_file__(1)", **kwargs)
-        self.run("__iges_file__ =")  # cleaning array.
+        self.run("__iges_file__ =")
         self.run("! Ending \\IGESIN whitespace patch.")
         return out
 
@@ -140,9 +134,7 @@ class _ExtendedImportCommandsMixin(_ExtendedMixinBase):
         name, extension, path = self._decompose_fname(fname)
 
         path = "" if path == path.parent else str(path)
-
-        # wrapping path in single quotes because of #2286
-        path = f"'{path}'"
+        path = f"'{path}'"  # MAPDL CAD imports require quoted paths (#2286).
         return super().satin(
             name=name,
             extension=extension,
@@ -174,9 +166,7 @@ class _ExtendedImportCommandsMixin(_ExtendedMixinBase):
         name, extension, path = self._decompose_fname(fname)
 
         path = "" if path == path.parent else str(path)
-
-        # wrapping path in single quotes because of #2286
-        path = f"'{path}'"
+        path = f"'{path}'"  # MAPDL CAD imports require quoted paths (#2286).
         return super().parain(
             name=name,
             extension=extension,

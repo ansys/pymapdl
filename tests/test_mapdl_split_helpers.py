@@ -27,7 +27,8 @@ import logging
 import os
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock, PropertyMock, patch
+import warnings
 
 import numpy as np
 import pytest
@@ -38,13 +39,15 @@ from ansys.mapdl.core._mapdl_core.execution import _CoreExecutionMixin
 from ansys.mapdl.core._mapdl_core.plotting import _CorePlottingMixin
 from ansys.mapdl.core._mapdl_core.selection import _CoreSelectionMixin
 from ansys.mapdl.core._mapdl_core.subsystems import _CoreSubsystemsMixin
+from ansys.mapdl.core.component import _parse_cmlist
 from ansys.mapdl.core.contexts.save_selection import (
     _TMP_COMP,
     ENTITIES_TO_SELECTION_MAPPING,
     _SaveSelectionContext,
 )
-from ansys.mapdl.core.errors import MapdlRuntimeError
+from ansys.mapdl.core.errors import MapdlCommandIgnoredError, MapdlRuntimeError
 from ansys.mapdl.core.mapdl_core import _MapdlCore
+from ansys.mapdl.core.misc import allow_iterables_vmin
 from ansys.mapdl.core.plotting import picker
 from conftest import requires
 
@@ -65,8 +68,20 @@ def _bare_core():
 
 def test_pop_run_kwargs_defaults_and_drops_empty_values():
     kwargs = {"empty": "", "return_mapdl_output": True}
-    assert _CoreExecutionMixin._pop_run_kwargs(kwargs) == (False, False, False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert _CoreExecutionMixin._pop_run_kwargs(kwargs) == (False, False, False)
     assert kwargs == {}
+
+
+def test_run_stores_non_interactive_commands_unstripped():
+    core = object.__new__(_MapdlCore)
+    core._MapdlCore__exited = False
+    core._store_commands = True
+    core._stored_commands = []
+    row = "         1  0.0  1.0  "
+    core.run(row)
+    assert core._stored_commands == [row]
 
 
 def test_pop_run_kwargs_warns_about_unused_arguments():
@@ -133,6 +148,24 @@ def test_process_run_response_handles_empty_text():
     assert core._response is None
 
 
+def test_raise_errors_detects_messages_wrapped_across_lines():
+    with pytest.raises(MapdlCommandIgnoredError):
+        _bare_core()._raise_errors("N 1 is not part of the currently\n active set.")
+
+
+def test_raise_errors_only_warns_on_duplicate_name():
+    with pytest.warns(UserWarning, match="same name"):
+        _bare_core()._raise_errors("Cannot create another with the same name")
+
+
+def test_raise_output_errors_names_the_instance():
+    with patch.object(
+        _MapdlCore, "name", new_callable=PropertyMock, return_value="GRPC_host:50052"
+    ):
+        with pytest.raises(MapdlRuntimeError, match="Error in instance GRPC_host"):
+            _bare_core()._raise_output_errors("*** ERROR ***\n Solver failed.\n\n")
+
+
 def test_process_run_response_returns_response_and_checks_errors():
     core = _bare_core()
     core._ignore_errors = False
@@ -147,7 +180,12 @@ def test_process_run_response_returns_response_and_checks_errors():
 def test_process_run_response_takes_screenshot_for_plot_commands():
     core = _bare_core()
     core._ignore_errors = True
-    core._screenshot_from_output = Mock(return_value="plot.png")
+
+    def screenshot(*args, **kwargs):
+        core._response = "/SHOW output"
+        return "plot.png"
+
+    core._screenshot_from_output = Mock(side_effect=screenshot)
 
     with patch("ansys.mapdl.core._mapdl_core.plotting.PLOT_COMMANDS", ["KPLO"]):
         assert core._process_run_response("output", "KPLO", "a.png") == "plot.png"
@@ -740,3 +778,31 @@ def test_lgwrite_removes_grpc_out_redirects(tmp_path, line, removed):
     lines = (tmp_path / "log.lgw").read_text().splitlines()
     assert (line in lines) is not removed
     assert "N,1,0,0,0" in lines
+
+
+def test_iterable_selection_keeps_selection_on_empty_pick_but_clears_on_empty_list():
+    calls = []
+
+    def nsel(self, *args, **kwargs):
+        calls.append(args)
+
+    wrapped = allow_iterables_vmin()(nsel)
+    client = SimpleNamespace(run=Mock())
+
+    wrapped(client, "S", "NODE", "", [], Used_P=True)
+    assert calls == []
+
+    wrapped(client, "S", "NODE", "", [])
+    assert calls == [("none",)]
+
+
+def test_parse_cmlist_reads_assembly_subcomponents_across_lines():
+    cmlist = (
+        " NAME                            TYPE      SUBCOMPONENTS\n"
+        " ASSEMBLY                        LVL1      COMP_A\n"
+        "                                           COMP_B\n"
+        " COMP_A                          NODE\n"
+    )
+    comps, subcomps = _parse_cmlist(cmlist)
+    assert comps == {"ASSEMBLY": "LVL1", "COMP_A": "NODE"}
+    assert subcomps == {"ASSEMBLY": ["COMP_A", "COMP_B"]}
