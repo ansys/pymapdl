@@ -25,9 +25,6 @@
 import os
 from pathlib import Path
 import shutil
-
-# Subprocess is needed to start the backend. But
-# the input is controlled by the library. Excluding bandit check.
 import subprocess  # nosec B404
 import tempfile
 from typing import Optional
@@ -41,8 +38,6 @@ from . import _GrpcMixinBase
 class _GrpcLifecycleMixin(_GrpcMixinBase):
     """Exit and teardown ordering for a gRPC MAPDL session."""
 
-    # Placing logging in the exit method raises exceptions when
-    # this is triggered by "__del__"
     @protect_from(ValueError, "I/O operation on closed file.")
     @protect_from(AttributeError, "'MapdlGrpc' object has no attribute '_log'")
     def exit(self, save=False, force=False, **kwargs):
@@ -92,19 +87,13 @@ class _GrpcLifecycleMixin(_GrpcMixinBase):
 
             if self.exited:
                 self._log.debug("Already exited")
-                # '_exited' is also set by the gRPC error handlers when MAPDL
-                # crashes, with no cleanup performed. The helper is
-                # idempotent, so calling it again on a regular repeated exit
-                # costs nothing.
-                self._disconnect_but_leave_mapdl_running()
+                self._disconnect_but_leave_mapdl_running()  # ADR-0008
                 return
 
             cleanup_error = None
             try:
                 self._cleanup_lazy_array_parameters()
             except Exception as error:
-                # Continue tearing down the connection, then report the
-                # cleanup failure to the caller.
                 cleanup_error = error
 
             if save:
@@ -112,7 +101,6 @@ class _GrpcLifecycleMixin(_GrpcMixinBase):
                 self.save()
 
             if not force:
-                # Ignore this method if PYMAPDL_START_INSTANCE=False
                 if not self._start_instance or not self._launched:
                     self._log.info(
                         "Ignoring exit due to PYMAPDL_START_INSTANCE=False or because PyMAPDL didn't launch the instance."
@@ -122,7 +110,6 @@ class _GrpcLifecycleMixin(_GrpcMixinBase):
                         raise cleanup_error
                     return
 
-                # or building the gallery
                 if pymapdl.BUILDING_GALLERY:
                     self._log.info("Ignoring exit due as BUILDING_GALLERY=True")
                     self._disconnect_but_leave_mapdl_running()
@@ -130,7 +117,6 @@ class _GrpcLifecycleMixin(_GrpcMixinBase):
                         raise cleanup_error
                     return
 
-            # Step 3 of '_release_resources' closes the gRPC channel.
             self._release_resources(path=self._path)
             if cleanup_error is not None:
                 raise cleanup_error
@@ -191,13 +177,10 @@ class _GrpcLifecycleMixin(_GrpcMixinBase):
 
     def _exit_mapdl(self, path: Optional[str] = None) -> None:
         """Exit MAPDL and remove the lock file in `path`"""
-        # This cannot/should not be faked
         if self._local:
-            # The PID-based cleanup must run even if refreshing the PIDs or
-            # asking the server to exit fails.
             previous_pids = list(getattr(self, "_pids", []) or [])
             try:
-                self._cache_pids()  # Recache processes
+                self._cache_pids()
             except Exception as e:
                 self._log.debug("Error during _cache_pids: %s", e)
                 self._pids = previous_pids
@@ -298,17 +281,10 @@ class _GrpcLifecycleMixin(_GrpcMixinBase):
 
         path = path or getattr(self, "_path", None)
 
-        # ``cleanup_loggers`` is False only when called from ``__del__``, so
-        # it doubles here as a proxy for "this is best-effort, GC-driven
-        # teardown, where logging may be unreliable" (see the ``exiting``
-        # parameters of ``_join_pipe_drainer_threads`` and
-        # ``_close_grpc_channel``).
-        exiting = not cleanup_loggers
+        exiting = not cleanup_loggers  # ADR-0008
 
-        # 1. Kill MAPDL process + remove lock file
         try:
             if exiting and self._local:
-                # GC may interrupt gRPC itself; use cached process data, not RPCs.
                 self._close_process()
                 if path:
                     self._remove_lock_file(path, use_cached=True)
@@ -317,27 +293,23 @@ class _GrpcLifecycleMixin(_GrpcMixinBase):
         except Exception as e:
             if exiting:
                 pass
-            elif self._local:  # '_exit_mapdl' kills the local process regardless
+            elif self._local:
                 self._log.debug("Error during _exit_mapdl: %s", e)
             else:
                 warn(f"MAPDL may still be running because exiting it failed: {e}")
 
-        # 2. Ensure PIPE-drainer threads (stdout/stderr/startup) are joined so
-        # that background reader threads do not leak after teardown.
         try:
             self._join_pipe_drainer_threads(exiting=exiting)
         except Exception as e:
             if not exiting:
                 self._log.debug("Error joining pipe-drainer threads: %s", e)
 
-        # 3. Close gRPC channel
         try:
             self._close_grpc_channel(exiting=exiting)
         except Exception as e:
             if not exiting:
                 self._log.debug("Error closing gRPC channel: %s", e)
 
-        # 4. Remove UDS socket file
         try:
             if getattr(self, "transport_mode", None) == "uds":
                 socket_path = os.path.join(self.uds_dir, f"mapdl-{self.port}.sock")
@@ -347,7 +319,6 @@ class _GrpcLifecycleMixin(_GrpcMixinBase):
         except Exception as e:
             self._log.debug("Error removing UDS socket: %s", e)
 
-        # 5. Deregister port from global registry
         try:
             from ansys.mapdl import core as pymapdl
 
@@ -356,7 +327,6 @@ class _GrpcLifecycleMixin(_GrpcMixinBase):
         except Exception as e:
             self._log.debug("Error removing port from _LOCAL_PORTS: %s", e)
 
-        # 6. Cancel HPC job
         try:
             if self._mapdl_on_hpc and self.finish_job_on_exit:
                 self.kill_job(self.jobid)
@@ -364,29 +334,19 @@ class _GrpcLifecycleMixin(_GrpcMixinBase):
         except Exception as e:
             self._log.debug("Error cancelling HPC job: %s", e)
 
-        # 7. Delete remote PyMAPDL server instance
         try:
             if self._remote_instance:  # pragma: no cover
                 self._remote_instance.delete()
         except Exception as e:
             self._log.debug("Error deleting remote instance: %s", e)
 
-        # 8. Mark exited — before the temp dir removal, so that the 'directory'
-        # fallback in '_remove_temp_dir_on_exit' cannot query the dead server
         self._exited = True
 
-        # 9. Remove temporary working directory
         try:
             self._remove_temp_dir_on_exit(path)
         except Exception as e:
             self._log.debug("Error removing temp dir: %s", e)
 
-        # 10. Clean up logger handlers.
-        # Skipped when called from ``__del__`` (``cleanup_loggers=False``):
-        # the logger and its handlers are shared, process-wide state, and
-        # tearing them down from non-deterministic, GC-driven code can race
-        # with another still-alive ``Mapdl`` instance logging through the
-        # same handler. See the ``cleanup_loggers`` parameter documentation.
         if cleanup_loggers:
             try:
                 self._cleanup_loggers()
@@ -485,7 +445,6 @@ class _GrpcLifecycleMixin(_GrpcMixinBase):
             Job ID.
         """
         cmd = ["scancel", f"{jobid}"]
-        # to ensure the job is stopped properly, let's issue the scancel twice.
         subprocess.Popen(cmd)  # nosec B603
 
     def __del__(self):
@@ -509,7 +468,6 @@ class _GrpcLifecycleMixin(_GrpcMixinBase):
         ``_poll_connectivity`` daemon thread and the stdout/stderr/startup
         reader threads) that outlive this object otherwise.
         """
-        # Check early exit conditions.
         if (
             getattr(self, "_exited", False)
             or not getattr(self, "_cleanup", True)

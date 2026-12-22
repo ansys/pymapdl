@@ -28,12 +28,16 @@ from unittest.mock import MagicMock, Mock, patch
 import weakref
 
 from ansys.api.mapdl.v0 import mapdl_pb2 as pb_types
+import grpc
 from grpc._channel import _InactiveRpcError
 import pytest
 
 from ansys.mapdl.core.errors import MapdlExitedError
-from ansys.mapdl.core.mapdl_grpc import MapdlGrpc, MapdlRuntimeError
-import grpc
+from ansys.mapdl.core.mapdl_grpc import (
+    DEFAULT_GRPC_OPTIONS,
+    MapdlGrpc,
+    MapdlRuntimeError,
+)
 
 
 def _make_mock_mapdl():
@@ -121,6 +125,29 @@ def test_remote_release_warns_when_exit_fails():
         MapdlGrpc._release_resources(client)
 
     assert client._exited is True
+
+
+def test_local_release_does_not_warn_when_exit_fails(recwarn):
+    client = _make_mock_mapdl()
+    client._exited = False
+    client._local = True
+    client._mapdl_on_hpc = False
+    client._remote_instance = None
+    client.transport_mode = "insecure"
+    client._exit_mapdl.side_effect = _inactive_rpc_error(grpc.StatusCode.UNIMPLEMENTED)
+
+    MapdlGrpc._release_resources(client)
+
+    assert not [w for w in recwarn if "MAPDL may still be running" in str(w.message)]
+    assert client._exited is True
+
+
+def test_keepalive_pings_respect_grpc_ping_abuse_floor():
+    options = dict(DEFAULT_GRPC_OPTIONS)
+    five_minutes_ms = 5 * 60 * 1000
+
+    assert options["grpc.keepalive_time_ms"] > five_minutes_ms
+    assert options["grpc.http2.min_time_between_pings_ms"] > five_minutes_ms
 
 
 def test_get_float(mapdl):
