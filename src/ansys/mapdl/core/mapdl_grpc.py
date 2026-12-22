@@ -2609,6 +2609,13 @@ class MapdlGrpc(
 
     def _cleanup_lazy_array_parameters(self) -> None:
         """Delete every unresolved lazy-result parameter."""
+        if getattr(self, "_channel", None) is not None and self.channel_state in (
+            "SHUTDOWN",
+            "TRANSIENT_FAILURE",
+        ):
+            # The server is gone and its parameters with it: nothing to delete.
+            self._lazy_array_parameters.clear()
+            return
         for parameter_name in tuple(getattr(self, "_lazy_array_parameters", ())):
             self._delete_lazy_array_parameter(parameter_name)
 
