@@ -29,6 +29,7 @@ from typing import Any, List, Optional
 
 from ansys.api.mapdl.v0 import ansys_kernel_pb2 as anskernel
 from ansys.api.mapdl.v0 import mapdl_pb2 as pb_types
+import grpc
 from grpc._channel import _InactiveRpcError, _MultiThreadedRendezvous
 
 from ansys.mapdl.core.errors import (
@@ -36,12 +37,9 @@ from ansys.mapdl.core.errors import (
     MapdlRuntimeError,
     protect_grpc,
 )
-import grpc
 
 from . import _GrpcMixinBase
 
-# Seconds added to the gRPC deadline of 'Ctrl("EXIT")' to get the wall-clock
-# bound enforced by 'MapdlGrpc._ctrl_exit'.
 CTRL_EXIT_HARD_TIMEOUT_BUFFER_S = 3.0
 
 
@@ -175,7 +173,6 @@ class _GrpcHealthMixin(_GrpcMixinBase):
         """
         import concurrent.futures
 
-        # Use the public API to wait for channel readiness.
         state_future = grpc.channel_ready_future(self._channel)
         try:
             state_future.result(timeout=timeout)
@@ -212,7 +209,6 @@ class _GrpcHealthMixin(_GrpcMixinBase):
             return True
 
         if self._exiting:
-            # It should be exiting so we should not issue gRPC calls
             self._log.debug("MAPDL instance is expected to be exiting")
             return False
 
@@ -221,9 +217,7 @@ class _GrpcHealthMixin(_GrpcMixinBase):
             return False
 
         try:
-            # Not '_ctrl': 'protect_grpc' calls 'is_alive' while retrying, so a
-            # retried probe would recurse until 'RecursionError'.
-            check = bool(self._ctrl_raw("VERSION"))
+            check = bool(self._ctrl_raw("VERSION"))  # ADR-0007
             if check:
                 self._log.debug(
                     "MAPDL instance is alive because version was retrieved."
@@ -350,7 +344,6 @@ class _GrpcHealthMixin(_GrpcMixinBase):
         if self._stub is None:
             raise MapdlRuntimeError("MAPDL stub not initialized")
 
-        # handle socket closing upon exit
         if cmd.lower() == "exit":
             self._ctrl_exit(request, timeout)
             return
@@ -413,10 +406,9 @@ class _GrpcHealthMixin(_GrpcMixinBase):
             try:
                 stub.Ctrl(request, timeout=timeout)
             except (_InactiveRpcError, _MultiThreadedRendezvous) as error:
-                # A refused EXIT leaves the server running; only a dropped connection means it exited.
                 if error.code() == grpc.StatusCode.UNIMPLEMENTED:
                     errors.append(error)
-            except BaseException as exc:  # re-raised in the calling thread
+            except BaseException as exc:
                 errors.append(exc)
 
         hard_timeout = (timeout or 0.0) + CTRL_EXIT_HARD_TIMEOUT_BUFFER_S

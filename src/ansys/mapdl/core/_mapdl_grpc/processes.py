@@ -24,9 +24,6 @@
 
 import os
 import re
-
-# Subprocess is needed to start the backend. But
-# the input is controlled by the library. Excluding bandit check.
 import subprocess  # nosec B404
 import threading
 import time
@@ -72,7 +69,7 @@ class _GrpcProcessMixin(_GrpcMixinBase):
 
     def _create_process_stds_queue(self, process=None):
         from ansys.mapdl.core.launcher import (
-            _create_queue_for_std,  # Avoid circular import error
+            _create_queue_for_std,
         )
 
         if not process:
@@ -134,7 +131,6 @@ class _GrpcProcessMixin(_GrpcMixinBase):
         if proc_status is not None:
             return proc_status
 
-        # Unknown handle type — fall back to PID existence check.
         pid = getattr(self._mapdl_process, "pid", None)
         if pid is None:
             return None
@@ -251,21 +247,18 @@ class _GrpcProcessMixin(_GrpcMixinBase):
         for p in psutil.process_iter(["pid", "name", "cmdline", "cwd"]):
             try:
                 info = p.info
-                # Match by working directory.
                 if cwd_to_match and info.get("cwd"):
                     if os.path.abspath(str(info["cwd"])).startswith(cwd_to_match):
                         if p.is_running():
                             found.append(p)
                             continue
 
-                # Match by jobname in command line.
                 cmdline = info.get("cmdline") or []
                 if jobname and any(jobname in str(x) for x in cmdline):
                     if p.is_running():
                         found.append(p)
                         continue
 
-                # Fallback: ANSYS/MAPDL process name heuristic.
                 if _is_mapdl_process(p) and p.is_running():
                     found.append(p)
 
@@ -360,21 +353,18 @@ class _GrpcProcessMixin(_GrpcMixinBase):
 
         returncode = process.poll()
         if returncode is None or returncode >= 0:
-            # Still running, or exited normally/with a non-signal error code.
             return None
 
         return -returncode
 
     def _post_mortem_checks(self, process=None):
         """Check possible reasons for not having a successful connection."""
-        # Check early exit
         if process is None:
             process = self._mapdl_process
 
         if process is None or not self.is_grpc:
             return
 
-        # check the stdout for any errors
         self._read_stds()
 
         self._check_stds()
@@ -420,7 +410,6 @@ class _GrpcProcessMixin(_GrpcMixinBase):
         if errs:
             self._log.debug("MAPDL exited with errors in stderr.")
 
-            # Custom errors
             self._raise_custom_stds_errors(errs)
 
     def _parse_stdout(self, stdout=None):
@@ -432,12 +421,9 @@ class _GrpcProcessMixin(_GrpcMixinBase):
         if errs:
             self._log.debug("MAPDL exited with errors in stdout.")
 
-            # Custom errors
             self._raise_custom_stds_errors(errs)
 
     def _parse_std(self, std):
-        # check for errors in stderr
-        # split the stderr into groups
         if isinstance(std, list):
             std = "\n".join(std)
             std = std.replace("\n\n", "\n")
@@ -547,10 +533,7 @@ class _GrpcProcessMixin(_GrpcMixinBase):
             except subprocess.TimeoutExpired:
                 self._log.debug("Process did not exit after SIGKILL")
 
-        # Close the PIPEs on a daemon watchdog thread bounded to 5 seconds,
-        # instead of calling '_close_process_pipes' directly, so a close that
-        # unexpectedly blocks (for example, an untracked grandchild process
-        # still holding the write end open) cannot hang this thread forever.
+        # ADR-0008
         closer = threading.Thread(
             target=self._close_process_pipes, args=(process,), daemon=True
         )
@@ -617,7 +600,7 @@ class _GrpcProcessMixin(_GrpcMixinBase):
 
     def _kill_child_processes(self, timeout=2):
         pids = self._pids.copy()
-        pids.reverse()  # First pid is the parent, therefore start by the children (end)
+        pids.reverse()
 
         for pid in pids:
             self._kill_child_process(pid, timeout=timeout)
@@ -659,18 +642,8 @@ class _GrpcProcessMixin(_GrpcMixinBase):
         """
         self._log.debug("Closing processes")
         if self._local:
-            # Kill child processes *before* the main process. Child/grandchild
-            # processes (for example, MAPDL's distributed/MPI workers) can
-            # inherit the stdout/stderr PIPE write ends. If they are still
-            # alive when '_kill_process' closes those PIPEs, the
-            # PIPE-drainer threads blocked in 'readline()' never see EOF, and
-            # 'stream.close()' deadlocks waiting on the same internal lock
-            # the reader thread holds. Killing every descendant first
-            # guarantees no process still holds the write end open, so
-            # closing the PIPEs cannot hang.
-            self._kill_child_processes(timeout=timeout)
+            self._kill_child_processes(timeout=timeout)  # ADR-0008
 
-            # killing main process (subprocess)
             self._kill_process()
 
         if self.is_alive:
@@ -689,7 +662,7 @@ class _GrpcProcessMixin(_GrpcMixinBase):
         self._pids = []
 
         for filename in self.list_files():
-            if "cleanup" in filename:  # Linux does not seem to generate this file?
+            if "cleanup" in filename:
                 script = self.directory / filename
                 with open(script) as f:
                     raw = f.read()
@@ -706,8 +679,6 @@ class _GrpcProcessMixin(_GrpcMixinBase):
             )
             return
         elif not self._pids:
-            # For the cases where the cleanup file is not generated,
-            # we relay on the process.
             parent_pid = self._mapdl_process.pid
             try:
                 parent = psutil.Process(parent_pid)

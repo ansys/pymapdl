@@ -29,9 +29,6 @@ import os
 from pathlib import Path, PurePath, PurePosixPath
 import re
 import shutil
-
-# Subprocess is needed to start the backend. But
-# the input is controlled by the library. Excluding bandit check.
 import subprocess  # nosec B404
 import tempfile
 import threading
@@ -49,10 +46,9 @@ from typing import (
 )
 from warnings import warn
 
-from numpy.typing import NDArray
-
 import grpc
 import numpy as np
+from numpy.typing import NDArray
 
 MSG_IMPORT = """There was a problem importing the ANSYS MAPDL API module `ansys-api-mapdl`.
 Please make sure you have the latest updated version using:
@@ -118,11 +114,9 @@ if TYPE_CHECKING:  # pragma: no cover
     from ansys.mapdl.core.xpl import ansXpl
 
 
-VAR_IR = 9  # Default variable number for automatic variable retrieving (/post26)
+VAR_IR = 9
 
 
-# Names re-exported for backward compatibility with code that imported them
-# from this module before the responsibility split.
 __all__ = [
     "_drain_queue",
     "chunk_raw",
@@ -153,8 +147,6 @@ def get_start_instance(
 
 
 class MapdlGrpc(
-    # Mixins must precede MapdlBase: their super().<command>() calls
-    # resolve to the generated commands through this order.
     _GrpcConnectionMixin,
     _GrpcHealthMixin,
     _GrpcProcessMixin,
@@ -262,7 +254,6 @@ class MapdlGrpc(
     >>> mapdl = pymapdl.Mapdl(channel=channel)
     """
 
-    # Required by `_name` method to be defined before __init__ be
     _ip: Optional[str] = None
     _port: Optional[int] = None
     _lazy_array_prefix = "PYMAPDL_LAZY_"
@@ -294,9 +285,7 @@ class MapdlGrpc(
         self._checking_session_id_: bool = False
         self._distributed_cache: Optional[bool] = None
         self._remote_instance: Optional["PIM_Instance"] = remote_instance
-        self._strict_session_id_check: bool = (
-            False  # bool to force to check the session id matches in client and server
-        )
+        self._strict_session_id_check: bool = False
 
         self.transport_mode = transport_mode
         if uds_dir is not None:
@@ -309,7 +298,6 @@ class MapdlGrpc(
 
         self.certs_dir: Path | None = Path(certs_dir) if certs_dir is not None else None
         self.grpc_options = start_parm.pop("grpc_options", DEFAULT_GRPC_OPTIONS)
-        # Transport configuration will be finalized after base init
 
         if channel is not None:
             if ip is not None or port is not None:
@@ -319,14 +307,12 @@ class MapdlGrpc(
         if ip is None:
             ip = start_parm.pop("ip", None) or "127.0.0.1"  # type: ignore[assignment]
 
-        # setting hostname and ip
         ip, hostname = get_ip_hostname(ip)
         self._hostname: str = hostname
 
         check_valid_ip(ip)
         self._ip = ip  # type: ignore[misc]
 
-        # port and ip are needed to setup the log
         if port is None:
             port = MAPDL_DEFAULT_PORT
 
@@ -341,31 +327,27 @@ class MapdlGrpc(
             mode="grpc",
             **start_parm,
         )
-        # Finalize transport specifics now that logging and port are set
         self._configure_transport(ip=ip, port=port)
         self._mode: Literal["grpc"] = "grpc"
 
-        # gRPC request locks and lazy result bookkeeping.
         self._get_lock: bool = False
         self._vget_lock: bool = False
         self._lazy_array_counter: int = 0
         self._lazy_array_parameters: set[str] = set()
 
         self._prioritize_thermal: bool = False
-        self._locked: bool = False  # being used within MapdlPool
+        self._locked: bool = False
         self._stub: Optional[mapdl_grpc.MapdlServiceStub] = None
         self._cleanup: bool = cleanup_on_exit
         self.remove_temp_dir_on_exit: bool = remove_temp_dir_on_exit
         self._jobname: str = start_parm.get("jobname", "file")  # type: ignore[assignment]
-        self._path: Optional[str] = (
-            None  # self._wrap_directory(start_parm.get("run_location"))
-        )
+        self._path: Optional[str] = None
         self._start_instance: Optional[str] = (
             start_parm.get("start_instance") or get_start_instance()  # type: ignore[assignment]
         )
-        self._busy: bool = False  # used to check if running a command on the server
+        self._busy: bool = False
         self._local: bool = start_parm.get("local", True)  # type: ignore[assignment]
-        self._xpl = None  # ansXpl instance, initialized on first access
+        self._xpl = None
         self._launched: bool = start_parm.get("launched", False)  # type: ignore[assignment]
         self._health_response_queue: Optional["Queue"] = None
         self._exiting: bool = False
@@ -382,12 +364,7 @@ class MapdlGrpc(
         )
         self._time_step_stream: Optional[int] = None
         self._connectivity_callback: Optional[Callable[[Any], None]] = None
-        # Handle to the gRPC call currently in flight (if any), so a
-        # connectivity-state watchdog can cancel it promptly when the
-        # transport is confirmed dead, instead of waiting for it to time out
-        # or hang forever. Guarded by '_current_call_lock' because it is
-        # written from the calling thread and read/cancelled from the gRPC
-        # connectivity callback thread.
+        # ADR-0005
         self._current_call: Optional[grpc.Future] = None
         self._current_call_lock: threading.Lock = threading.Lock()
 
@@ -398,76 +375,58 @@ class MapdlGrpc(
             self._log.debug("Using provided channel")
             self._channel = channel  # type: ignore[misc]
 
-        # Subscribe to channel for channel state updates
         self._subscribe_to_channel()
 
-        # connect and validate to the channel
         self._mapdl_process: Optional[subprocess.Popen] = start_parm.pop(
             "process", None
         )  # type: ignore[assignment]
 
-        # saving for later use (for example open_gui)
         self._start_parm: Dict[str, Any] = start_parm
 
-        # Storing HPC related stuff
         self._jobid: int = start_parm.get("jobid")  # type: ignore[assignment]
         self._mapdl_on_hpc: bool = bool(self._jobid)
         self.finish_job_on_exit: bool = start_parm.get("finish_job_on_exit", True)  # type: ignore[assignment]
 
-        # Queueing the stds
         if not self._mapdl_on_hpc and self._mapdl_process:
             self._create_process_stds_queue()
 
         self.reconnect_to_mapdl()
 
-        # Avoiding muting when connecting to the session
-        # It might trigger some errors later on if not.
         self._run("/gopr")
 
-        # initialize mesh, post processing, and file explorer interfaces
         self._mesh_rep: Optional["MeshGrpc"] = None
 
         from ansys.mapdl.core.mesh_grpc import MeshGrpc
 
         self._mesh_rep = MeshGrpc(self)
 
-        # Run at connect
         if not disable_run_at_connect:
             self._run_at_connect()
 
-        # HOUSEKEEPING:
-        # Set to not abort after encountering errors.  Otherwise, many
-        # failures in a row will cause MAPDL to exit without returning
-        # anything useful.  Also avoids abort in batch mode if set.
+        # Otherwise MAPDL exits after repeated errors, including in batch mode.
         if set_no_abort is None or set_no_abort:
             self._set_no_abort()
 
-        # double check we have access to the local path if not
-        # explicitly specified
         if "local" not in start_parm:
             self._verify_local()
 
-        # only cache process IDs if launched locally
         if self._local and self._launched:
             self._cache_pids()
 
         self._create_session()
 
-        # Caching platform.
         self._log.info(
             f"Connected to MAPDL server running at {self._hostname} on {self.ip}:{self.port} on {self.platform} OS"
         )
 
     def _after_run(self, command: str) -> None:
         if command[:4].upper() == "/CLE":
-            # We have reset the database, so we need to create a new session id
             self._create_session()
 
     def _before_run(self, _command: str) -> None:
         if self._session_id is not None:
             self._check_session_id()
         else:
-            # For some reason the session hasn't been created
             self._create_session()
 
     @property
@@ -521,7 +480,7 @@ class MapdlGrpc(
             _start_subprocess,
         )
 
-        self._exited = False  # reset exit state
+        self._exited = False
 
         args = start_parm or self._start_parm
         config = LaunchConfig(
@@ -565,7 +524,6 @@ class MapdlGrpc(
 
         self._connect()
 
-        # may need to wait for viable connection in open_gui case
         timeout_value = timeout if timeout is not None else 10
         tmax = time.time() + timeout_value
         success = False
@@ -581,7 +539,6 @@ class MapdlGrpc(
         if not success:
             raise MapdlConnectionError("Unable to reconnect to MAPDL")
 
-        # Update process
         self._mapdl_process = process
 
     @supress_logging
@@ -594,16 +551,14 @@ class MapdlGrpc(
 
     def _run_at_connect(self):
         """Run house-keeping commands when initially connecting to MAPDL."""
-        # increase the number of variables allowed in POST26 to the maximum
         with self.run_as_routine("POST26"):
             self.numvar(200, mute=True)
 
-        # Caching directory
         self.directory
 
         self.show(self._file_type_for_plots)
-        self.version  # Caching version
-        self.file_type_for_plots  # Setting /show,png and caching it.
+        self.version
+        self.file_type_for_plots
 
     def _reset_cache(self):
         """Reset cached items."""
@@ -655,12 +610,7 @@ class MapdlGrpc(
         if mute is None:
             mute = self._mute
 
-        # Cheap, purely local liveness check: 'channel_state' reads the value
-        # cached by the connectivity callback, whereas 'is_alive' would issue a
-        # '_ctrl("VERSION")' round-trip on every single command. Only
-        # 'SHUTDOWN' (channel closed) and 'TRANSIENT_FAILURE' (channel could
-        # not connect) are treated as dead; 'CONNECTING' is a normal
-        # transient and must not permanently mark the instance as exited.
+        # ADR-0007
         if self._channel is not None and self.channel_state in (
             "SHUTDOWN",
             "TRANSIENT_FAILURE",
@@ -675,7 +625,6 @@ class MapdlGrpc(
                 f"The MAPDL instance has been exited before running the command: {cmd}"
             )
 
-        # don't allow empty commands
         if not cmd.strip():
             raise ValueError("Empty commands not allowed")
 
@@ -689,9 +638,6 @@ class MapdlGrpc(
             else:
                 response = self._send_command(cmd, mute=mute)
         finally:
-            # '_busy' must be cleared even when the command raises, otherwise
-            # 'is_alive' short-circuits on it forever and the liveness guard
-            # above is permanently disabled.
             self._busy = False
 
         return response.strip()
@@ -782,10 +728,9 @@ class MapdlGrpc(
         """Send a MAPDL command and return the response as a string"""
         opt = ""
         if mute:
-            opt = "MUTE"  # suppress any output
+            opt = "MUTE"
 
         request = pb_types.CmdRequest(command=cmd, opt=opt)
-        # TODO: Capture keyboard exception and place this in a thread
         if self._stub is None:
             raise MapdlRuntimeError("MAPDL stub not initialized")
         future = self._stub.SendCommand.future(request)
@@ -856,13 +801,12 @@ class MapdlGrpc(
         PyMAPDL internals call this directly so that they keep working when
         ``/SYS`` is in ``blocked_commands``. Only ``sys()`` checks the block.
         """
-        # always redirect system output to a temporary file
         tmp_file = f"__tmp_sys_out_{random_string()}__"
         if check_blocked:
             super().sys(f"{cmd} > {tmp_file}", **kwargs)
         else:
             self._run(f"/SYS,{cmd} > {tmp_file}")
-        if self._local:  # no need to download when local
+        if self._local:
             with open(self.directory / tmp_file) as fobj:
                 obj = fobj.read()
         else:
@@ -870,7 +814,6 @@ class MapdlGrpc(
 
         self.slashdelete(tmp_file)
 
-        # Remove trailing newline character if present and only once
         return obj[:-1] if (len(obj) > 0 and obj[-1] == "\n") else obj
 
     def download_result(
@@ -920,7 +863,6 @@ class MapdlGrpc(
             if preference not in ["rst", "rth"]:
                 raise ValueError("``preference`` must be either 'rst' or 'rth'")
 
-        # result file basename is the jobname
         jobname = self.jobname
         rth_basename = "%s.%s" % (jobname, "rth")
         rst_basename = "%s.%s" % (jobname, "rst")
@@ -940,12 +882,11 @@ class MapdlGrpc(
         elif rth_basename in remote_files:
             result_file = rth_basename
 
-        if result_file:  # found non-distributed result
+        if result_file:
             save_name = os.path.join(path, result_file)
             self._download(result_file, save_name, progress_bar=progress_bar)
             return save_name
 
-        # otherwise, download all the distributed result files
         if jobname[-1].isnumeric():
             jobname += "_"
 
@@ -1009,11 +950,7 @@ class MapdlGrpc(
         cdb_fname = self._get_file_path(cdb_fname, kwargs["progress_bar"])
 
         if option == "ALL":
-            # 'ALL' reads two archives: the command/database file resolved
-            # above (``cdb_fname``), and a solid-model/IGES archive.  Per
-            # CDREAD documented defaults, 'fnamei' defaults to the *original*
-            # 'fname' argument (not the already-suffixed 'cdb_fname'), and
-            # 'exti' defaults to 'iges' when omitted.
+            # ADR-0025
             iges_fname = self._get_file_name(fnamei or fname, exti, "iges")
             iges_fname = self._get_file_path(iges_fname, kwargs["progress_bar"])
             kwargs["fnamei"] = iges_fname
@@ -1037,23 +974,20 @@ class MapdlGrpc(
         """Wraps ``MapdlBase.tbft``."""
         extra_info = ""
         if oper.lower() == "eadd":
-            # Option 2 is a file and option 4 is the directory.
-            # Option 3 is be extension
             option3 = option3.replace(".", "")
             fname = option2 if not option3 else option2 + "." + option3
             filename = os.path.join(option4, fname)
 
             fname = self._get_file_name(fname=option2, ext=option3)
-            if option4:  # if directory is supplied
+            if option4:
                 fname = os.path.join(option4, fname)
 
             filename = self._get_file_path(fname, progress_bar=False)
 
-            # since we upload the file, we dont need the full path: not in option2 nor option4.
             if not self._local:
                 extra_info = f"PyMAPDL has upload the file {option2} to the MAPDL instance, hence the options for 'TBFT' command have changed."
                 option2 = filename
-                option3 = ""  # the extension is now included in filename
+                option3 = ""
                 option4 = ""
 
         if extra_info:
@@ -1231,17 +1165,6 @@ class MapdlGrpc(
         write_to_log=True,
         **kwargs,
     ):
-        # Checking compatibility
-        # Checking the user is not reusing old api:
-        #
-        # fname,
-        # verbose=False,
-        # progress_bar=False,
-        # time_step_stream=None,
-        # chunk_size=512,
-        # orig_cmd="/INP",
-        # write_to_log=True,
-
         msg_compat = "\nThe 'mapdl.input' method API changed in v0.65. Please check the documentation for information about the new arguments."
 
         if log:
@@ -1259,7 +1182,6 @@ class MapdlGrpc(
                 "Only strings are allowed in 'dir_' argument.\n" + msg_compat
             )
 
-        # Getting arguments rights
         if not fname and ext:
             fname = self.jobname
 
@@ -1285,7 +1207,6 @@ class MapdlGrpc(
                 )
 
         if line != 0:
-            # Trimming file
             tmp_modified_file = os.path.join(
                 tempfile.gettempdir(), os.path.basename(fname)
             )
@@ -1294,24 +1215,17 @@ class MapdlGrpc(
 
             fname = tmp_modified_file
 
-        # Running method
-        #
         is_cdread = "CDRE" in orig_cmd.upper()
         cd_read_option = kwargs.get("cd_read_option", "COMB").upper()
         is_cdread_all = is_cdread and cd_read_option == "ALL"
 
         if is_cdread:
-            # CDREAD already uploads the file, and since the priority in
-            # `_get_file_path` is for the files in the python working directory,
-            # we skip that function here.
             self._log.debug(
                 f"Avoid uploading the file {fname} because `CDREAD` should have upload it already."
             )
             filename = fname
 
         else:
-            # Always check if file is present as the grpc and MAPDL errors
-            # are unclear
             filename = self._get_file_path(fname, progress_bar)
 
         time_step_stream = self._get_time_step_stream(time_step_stream)
@@ -1321,47 +1235,23 @@ class MapdlGrpc(
             ("chunk_size", str(chunk_size)),
         ]
 
-        if verbose and not is_cdread_all:
-            # For 'DB'/'SOLID'/'COMB', the archive itself is a valid sequence
-            # of APDL commands, so it can be streamed and run directly.
-            # 'ALL' cannot take this shortcut: it first needs the IGES
-            # archive imported through '/AUX15' before the CDB file is read,
-            # so it always goes through the multi-command driver file below.
+        if verbose and not is_cdread_all:  # ADR-0025
             request = pb_types.InputFileRequest(filename=filename)
             strouts = self._stub.InputFileS(request, metadata=metadata)
             responses = []
             for strout in strouts:
                 lines = strout.cmdout
-                # print out input as it is being run
                 print("\n".join(lines))
                 responses.extend(lines)
             response = "\n".join(responses)
             return response.strip()
 
-        ##
-        # Otherwise, not verbose (or 'CDREAD,ALL', which always needs the
-        # multi-command driver file below, even when 'verbose' is requested)
-
-        # since we can't directly run /INPUT, we have to write a
-        # temporary input file that tells MAPDL to read the input
-        # file.
+        # gRPC cannot run /INPUT directly.
         id_ = random_string()
         tmp_name = f"_input_tmp_{id_}_.inp"
         tmp_out = f"_input_tmp_{id_}_.out"
 
         if is_cdread_all:
-            # 'CDREAD,ALL' restores two archives: the solid-model geometry
-            # and loads (IGES format) and the rest of the database (CDB
-            # format).  MAPDL itself performs this as a sequence of
-            # commands, so we replicate it explicitly here instead of
-            # relying on 'CDREAD' to locate the second file, since the gRPC
-            # implementation is the one responsible for uploading and
-            # locating both archives:
-            #   /AUX15            (enter the IGES file-transfer processor)
-            #   IGESIN            (import the solid-model/loads archive)
-            #   FINISH            (leave /AUX15)
-            #   /INPUT            (read the CDB database archive)
-            #   /PREP7            (CDREAD leaves the user in /PREP7)
             fnamei = kwargs.get("fnamei")
             if not fnamei:
                 raise ValueError(
@@ -1381,12 +1271,10 @@ class MapdlGrpc(
             delete_uploaded_files = False
 
         elif is_cdread:
-            # Using CDREAD
             tmp_dat = f"/OUT,{tmp_out},,,,FILE\n{orig_cmd},'{cd_read_option}','{filename}'\n/OUT,"
             delete_uploaded_files = False
 
         else:
-            # Using default INPUT
             tmp_dat = f"/OUT,{tmp_out},,,,FILE\n{orig_cmd},'{filename}'\n/OUT,"
             delete_uploaded_files = True
 
@@ -1394,13 +1282,7 @@ class MapdlGrpc(
             if not self._apdl_log.closed:
                 self._apdl_log.write(tmp_dat)
 
-        # Escaping early if inside non_interactive context. The commands are
-        # executed when the context exits, so there is no need to write or
-        # upload a temporary input file.
         if self._store_commands:
-            # Excludes the leading and trailing '/OUT' redirection lines,
-            # keeping every command in between (a single one for 'DB',
-            # 'SOLID', 'COMB', and plain '/INPUT'; several for 'ALL').
             self._stored_commands.extend(tmp_dat.splitlines()[1:-1])
             return None
 
@@ -1414,19 +1296,15 @@ class MapdlGrpc(
 
         request = pb_types.InputFileRequest(filename=tmp_name, opt="MUTE")
 
-        # even though we don't care about the output, we still
-        # need to check.  otherwise, since inputfile is
-        # non-blocking, we could corrupt the service
+        # InputFileS is asynchronous; drain the stream before reusing the service.
         chunks = self._stub.InputFileS(request, metadata=metadata)
-        _ = [chunk.cmdout for chunk in chunks]  # unstable
+        _ = [chunk.cmdout for chunk in chunks]
 
-        # all output (unless redirected) has been written to a temp output
         if self._local:
             tmp_out_path = os.path.join(local_path, tmp_out)
             with open(tmp_out_path) as f:
                 output = f.read()
 
-            # delete the files to avoid overwriting:
             try:
                 os.remove(tmp_name_path)
             except OSError:
@@ -1437,20 +1315,15 @@ class MapdlGrpc(
             except OSError:
                 pass
 
-        # otherwise, read remote file
         else:
             output = self._download_as_raw(tmp_out).decode("latin-1")
 
-            # Deleting the previous files
             self.slashdelete(tmp_name)
             self.slashdelete(tmp_out)
             if filename in self.list_files() and delete_uploaded_files:
                 self.slashdelete(filename)
 
         if verbose:
-            # 'CDREAD,ALL' redirects its output to a file (see 'tmp_dat'
-            # above) instead of streaming it, so it cannot be printed line by
-            # line as it runs. Print it once fully captured instead.
             print(output)
 
         return output
@@ -1504,11 +1377,9 @@ class MapdlGrpc(
             commands,
         )
 
-        # write to a temporary input file
         def build_rand_tmp():
             return os.path.join(tempfile.gettempdir(), f"tmp_{random_string()}.inp")
 
-        # rare case of duplicated tmpfile (birthday problem)
         tmp_filename = build_rand_tmp()
         while os.path.isfile(tmp_filename):
             tmp_filename = build_rand_tmp()
@@ -1519,8 +1390,6 @@ class MapdlGrpc(
         self._store_commands = False
         self._stored_commands = []
 
-        # run the stored commands
-        # already checked by run() and input_strings() when stored
         out = self._stream_input(
             tmp_filename,
             write_to_log=False,
@@ -1528,7 +1397,6 @@ class MapdlGrpc(
             chunk_size=DEFAULT_CHUNKSIZE,
             progress_bar=False,
         )
-        # skip the first line as it simply states that it's reading an input file
         self._response = out[out.find("LINE=       0") + 13 :]
         response_ = "\n".join(self._response.splitlines()[:20])
         self._log.info(response_)
@@ -1536,7 +1404,6 @@ class MapdlGrpc(
         if not self._ignore_errors:
             self._raise_errors(self._response)
 
-        # try/except here because MAPDL might have not closed the temp file
         try:
             os.remove(tmp_filename)
         except:
@@ -1576,7 +1443,6 @@ class MapdlGrpc(
 
         cmd = f"{entity},{entnum},{item1},{it1num},{item2},{it2num},{item3}, {it3num}, {item4}, {it4num}"
 
-        # not threadsafe; don't allow multiple get commands
         timeout_ = kwargs.pop("timeout", 2)
         timeout = time.time() + timeout_
         while self._get_lock:
@@ -1754,7 +1620,7 @@ class MapdlGrpc(
         if chunk_size is None:
             chunk_size = DEFAULT_CHUNKSIZE
 
-        if chunk_size > 4 * 1024 * 1024:  # 4MB
+        if chunk_size > 4 * 1024 * 1024:
             raise ValueError(
                 f"Chunk sizes bigger than 4 MB can generate unstable behaviour in PyMAPDL. "
                 "Please decrease ``chunk_size`` value."
@@ -1770,7 +1636,7 @@ class MapdlGrpc(
                 files, target_dir=target_dir, extension=extension, recursive=recursive
             )
 
-        else:  # remote session
+        else:
             if recursive:
                 warn(
                     "The 'recursive' parameter is ignored if the session is non-local."
@@ -1821,18 +1687,16 @@ class MapdlGrpc(
 
         return_list_files: list[str] = []
         for file in list_files:
-            # file is a complete path
             basename = os.path.basename(file)
             destination = os.path.join(target_dir, basename)
             if os.path.isfile(destination):
                 os.remove(destination)
-                # the file might have been already downloaded.
                 warn(
                     f"The file {file} has been updated in the current working directory."
                 )
 
             if os.path.isdir(self.directory / file):
-                if recursive:  # only copy the directory if recursive is true.
+                if recursive:
                     shutil.copytree(
                         self.directory / file,
                         target_dir,
@@ -1882,8 +1746,6 @@ class MapdlGrpc(
         for each_file in list_files:
             safe_relative_file = self._validate_remote_relative_path(each_file)
             out_file_name = os.path.join(target_dir, safe_relative_file)
-            # 'each_file' might include subdirectories (relative to the
-            # MAPDL working directory), which might not exist yet locally.
             os.makedirs(os.path.dirname(out_file_name) or ".", exist_ok=True)
             self._download(
                 safe_relative_file,
@@ -1933,42 +1795,26 @@ class MapdlGrpc(
         else:
             extension = ""
 
-        # A glob pattern (with '*', '?' or '[') requires listing the
-        # directory content to filter against.
         is_glob = bool(re.search(r"[*?\[]", file))
-        # A path with a directory component (for example
-        # ``tmp_dir/file.rst``) points inside a subdirectory of the working
-        # directory.
         has_subdir = bool(os.path.dirname(file))
 
         if self.is_local:
-            # filtering with glob (accepting *)
             if not os.path.isabs(file):
-                # Relative paths (including ones with subdirectories) are
-                # resolved against the MAPDL working directory.
                 file = str(self.directory / file)
             list_files = glob.glob(file + extension, recursive=recursive)
 
         elif is_glob or not has_subdir:
-            # Either a glob pattern, or a plain filename in the top level of
-            # the working directory: both can be validated against
-            # ``list_files``.
             base_name = os.path.basename(file + extension)
             self_files = self.list_files()
 
             list_files = fnmatch.filter(self_files, base_name)
 
         else:
-            # Literal file path inside a subdirectory of the working
-            # directory. ``list_files`` only returns the top level of the
-            # working directory, so it cannot be used to validate files in
-            # subdirectories.
             file_to_check = self._validate_remote_relative_path(file + extension)
             list_files = (
                 [file_to_check] if self.inquire("", "EXIST", file_to_check) else []
             )
 
-        # filtering by extension
         list_files = [file for file in list_files if file.endswith(extension)]
 
         if len(list_files) == 0:
@@ -2243,20 +2089,18 @@ class MapdlGrpc(
             return float(presponse.val[0])
 
     @protect_grpc
-    def _upload_raw(self, raw, save_as):  # consider private
+    def _upload_raw(self, raw, save_as):
         """Upload a binary string as a file"""
         chunks = chunk_raw(raw, save_as)
         response = self._stub.UploadFile(chunks)
         if response.length != len(raw):
             raise IOError("Raw Bytes failed to upload")
 
-    # TODO: not fully tested/implemented
     @protect_grpc
     def Param(self, pname):
         presponse = self._stub.GetParameter(pb_types.ParameterRequest(name=pname))
         return presponse.val
 
-    # TODO: not fully tested/implemented
     @protect_grpc
     def Var(self, num):
         presponse = self._stub.GetVariable(pb_types.VariableRequest(inum=num))
@@ -2397,7 +2241,7 @@ class MapdlGrpc(
             indptr = self._vec_data(pname + "::ROWS")
             indices = self._vec_data(pname + "::COLS")
             vals = self._vec_data(pname + "::VALS")
-            if raw:  # for debug
+            if raw:
                 return vals, indices, indptr, shape
             else:
                 return sparse.csr_matrix(
@@ -2558,8 +2402,6 @@ class MapdlGrpc(
             self._response = self._download_as_raw("cmatrix.out").decode()
             return self._response
 
-        # otherwise, simply run cmatrix as we're already in
-        # non-interactive and there's no output to return
         super().cmatrix(symfac, condname, numcond, grndkey, capname, **kwargs)
 
     @MapdlBase.name.getter
@@ -2595,8 +2437,6 @@ class MapdlGrpc(
             if len(candidate) > MAX_PARAM_CHARS:  # pragma: no cover
                 raise MapdlRuntimeError("Unable to generate a valid lazy-array name.")
 
-            # Include parameters hidden by display settings while checking so
-            # a user parameter cannot be overwritten.
             with self.parameters.full_parameters_output:
                 if candidate not in self.parameters:
                     self._lazy_array_parameters.add(candidate)
@@ -2980,5 +2820,4 @@ class MapdlGrpc(
             sector=sector,
             **kwargs,
         )
-        # Materialize the private result to preserve this method's ndarray API.
         return self.get_variable(VAR_IR, tstrt=tstrt, kcplx=kcplx).resolve()

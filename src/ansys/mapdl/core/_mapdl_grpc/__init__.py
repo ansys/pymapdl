@@ -43,7 +43,6 @@ if TYPE_CHECKING:
         Methods and state owned by ``MapdlBase`` remain late-bound.
         """
 
-        # Connection and transport.
         _channel: grpc.Channel | None
         _channel_state: grpc.ChannelConnectivity
         _connectivity_callback: Callable[[Any], None] | None
@@ -57,13 +56,11 @@ if TYPE_CHECKING:
         transport_mode: str | None
         uds_dir: Path
 
-        # In-flight call tracking and liveness.
         _current_call: grpc.Future | None
         _current_call_lock: threading.Lock
         _exited: bool | None
         _exiting: bool
 
-        # Local process, working directory and teardown.
         _jobname: str
         _launched: bool
         _local: bool

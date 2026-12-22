@@ -33,8 +33,6 @@ from ansys.mapdl.core import _HAS_TQDM
 from ansys.mapdl.core.common_grpc import DEFAULT_FILE_CHUNK_SIZE
 from ansys.mapdl.core.constants import MAX_MESSAGE_LENGTH
 
-# Checking if tqdm is installed.
-# If it is, the default value for progress_bar is true.
 if _HAS_TQDM:
     from tqdm import tqdm
 
@@ -42,13 +40,11 @@ if _HAS_TQDM:
 VOID_REQUEST = anskernel.EmptyRequest()
 
 
-# Retry policy for gRPC calls.
 SERVICE_DEFAULT_CONFIG = {
     # see https://github.com/grpc/proposal/blob/master/A6-client-retries.md#retry-policy-capabilities
     "methodConfig": [
         {
             # Match all packages and services.
-            # Otherwise: "name": [{"service": "<package>.<service>"}],
             "name": [{}],
             "retryPolicy": {
                 "maxAttempts": 5,
@@ -62,27 +58,12 @@ SERVICE_DEFAULT_CONFIG = {
 }
 
 
-# Interval between HTTP/2 keepalive pings. grpc-core's default server-side
-# ping-abuse policy requires at least 5 minutes between two "no data" pings
-# while a call is in flight and sends a 'GOAWAY' ('too_many_pings') on the
-# 3rd closer ping, so a shorter interval drops long calls such as 'SOLVE'.
-# The ping strike counter must not be reset with a background RPC instead:
-# MAPDL mixes up the replies of concurrent calls (a 'Ctrl' reply replaces the
-# output of a running command) and can crash under such load. The extra 10%
-# keeps timer jitter from landing a ping just inside the 5-minute window.
-KEEPALIVE_TIME_MS = 330_000
+KEEPALIVE_TIME_MS = 330_000  # ADR-0004
 
 
 DEFAULT_GRPC_OPTIONS = [
     ("grpc.max_receive_message_length", MAX_MESSAGE_LENGTH),
     ("grpc.service_config", json.dumps(SERVICE_DEFAULT_CONFIG)),
-    # HTTP/2 keepalive pings: detect a peer that stopped answering (crashed,
-    # network partition, silently dropped connection) even while no RPC is
-    # exchanging data, without bounding how long any individual call (such as
-    # 'SOLVE') is allowed to run. A dead peer flips 'channel_state' to
-    # 'TRANSIENT_FAILURE' within roughly 'keepalive_time_ms' +
-    # 'keepalive_timeout_ms', instead of relying on the OS to eventually
-    # notice the broken TCP connection.
     ("grpc.keepalive_time_ms", KEEPALIVE_TIME_MS),
     ("grpc.keepalive_timeout_ms", 10_000),
     ("grpc.keepalive_permit_without_calls", 1),

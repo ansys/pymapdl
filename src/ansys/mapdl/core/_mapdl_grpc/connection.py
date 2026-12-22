@@ -55,7 +55,6 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
         when called after `super().__init__()` the attributes `self._port`
         and `self._log` are available.
         """
-        # Determine transport mode if not provided
         if self.transport_mode is None:
             self.transport_mode = os.environ.get(
                 "PYMAPDL_GRPC_TRANSPORT"
@@ -71,7 +70,6 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
                     warn("Unknown platform, defaulting to 'insecure' transport mode.")
                     self.transport_mode = "insecure"
 
-        # Configure transport-specific settings
         if self.transport_mode == "uds":
             if os.name == "nt":
                 raise ValueError("UDS transport mode is not supported on Windows.")
@@ -88,7 +86,6 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
         elif self.transport_mode == "mtls":
             self.configure_mtls()
 
-        # Validate transport mode compatibility using external helper
         try:
             from ansys.tools.common.cyberchannel import verify_transport_mode
 
@@ -99,8 +96,6 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
                 "Install ansys-tools-common or set transport_mode to 'insecure'."
             )
 
-        # Transport compatibility checks for remote IPs. Allow loopback/local
-        # addresses (e.g., 127.0.0.1) to use local-only transports.
         self._check_remote(ip)
 
         if self.transport_mode == "wnua":
@@ -126,7 +121,6 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
 
                 is_remote = not ipaddress.ip_address(str(ip)).is_loopback
             except Exception:
-                # If ip cannot be parsed, conservatively treat as not remote
                 is_remote = False
 
         if is_remote and self.transport_mode in ["wnua", "uds"]:
@@ -146,12 +140,10 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
 
     def configure_insecure(self) -> None:
         """Configure insecure transport-specific settings."""
-        # No specific configuration needed for insecure transport
         pass
 
     def configure_wnua(self) -> None:
         """Configure WNUA transport-specific settings."""
-        # No specific configuration needed for WNUA transport
         pass
 
     def configure_mtls(self) -> None:
@@ -165,10 +157,8 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
         the directory is absent; this matches historical behavior relied on by
         the test-suite and callers that defer validation later.
         """
-        # Track whether caller provided certs_dir
         provided = self.certs_dir is not None
 
-        # Resolve certs_dir if not provided
         if not provided:
             self.certs_dir = Path(
                 os.environ.get(
@@ -176,18 +166,14 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
                 )
             )
         else:
-            # Accept string or Path
-            # Ensure a str is passed to Path to satisfy type checkers
             self.certs_dir = Path(str(self.certs_dir))
 
-        # If caller provided certs_dir, ensure it exists and is a directory
         if provided and (not self.certs_dir.exists() or not self.certs_dir.is_dir()):
             raise FileNotFoundError(
                 f"mTLS certificate directory not found: '{self.certs_dir}'. "
                 "Provide a valid certs_dir or set ANSYS_GRPC_CERTIFICATES environment variable."
             )
 
-        # If the directory exists (whether provided or resolved), validate required files
         if self.certs_dir.exists() and self.certs_dir.is_dir():
             required_client_files = ["client.crt", "client.key", "ca.crt"]
             missing = [
@@ -244,7 +230,7 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
                 "The error wasn't caught by the post-mortem checks.\nThe stdout is printed now:"
             )
             self._log.debug(self._stdout)
-            raise err  # Raise original error if we couldn't catch it in post-mortem analysis
+            raise err
         else:
             self._log.debug("Connection established")
 
@@ -270,7 +256,7 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
             timeout = self._timeout
 
         self._connect_to_mapdl(timeout)
-        self._exited = False  # Reset the exited state
+        self._exited = False
 
     def _create_channel(self, ip: str, port: int) -> grpc.Channel:
         """Create a gRPC channel using the specified transport mode.
@@ -290,7 +276,6 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
         """
         from ansys.tools.common.cyberchannel import create_channel
 
-        # open the channel
         channel_str = f"{ip}:{port}"
         self._log.debug(f"Opening channel at {channel_str}")
         return create_channel(
@@ -307,24 +292,13 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
     def _subscribe_to_channel(self):
         """Subscribe to channel status and store the value in 'mapdl._channel_state'"""
 
-        # A weak reference is used so that the gRPC ``_poll_connectivity``
-        # daemon thread, which keeps the callback alive for as long as the
-        # subscription lasts, does not keep this instance alive too.  A strong
-        # reference here creates an uncollectable cycle
-        # (thread -> state -> callback -> mapdl -> channel -> state) that
-        # prevents ``__del__`` from ever running, leaking both the instance and
-        # the polling thread.
-        self_ref = weakref.ref(self)
+        self_ref = weakref.ref(self)  # ADR-0005
 
-        # States in which the transport is confirmed unusable: a call blocked
-        # on a connection that has reached one of these will never complete on
-        # its own.
         dead_states = (
             grpc.ChannelConnectivity.TRANSIENT_FAILURE,
             grpc.ChannelConnectivity.SHUTDOWN,
         )
 
-        # Callback function to monitor state changes
         def connectivity_callback(connectivity):
             mapdl = self_ref()
             if mapdl is None:
@@ -335,10 +309,8 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
             if connectivity in dead_states:
                 mapdl._cancel_call_if_pending(connectivity)
 
-        # Keep a handle so the callback can be unsubscribed on teardown
         self._connectivity_callback = connectivity_callback
 
-        # Subscribe to channel state changes
         self._channel.subscribe(connectivity_callback, try_to_connect=True)
 
     def _multi_connect(self, n_attempts=5, timeout=15):
@@ -361,7 +333,6 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
         connected = False
         attempt_timeout = int(timeout / n_attempts)
 
-        # Shared state between the main thread and the monitor thread.
         monitor_stop_event = threading.Event()
         monitor_exception: dict = {"error": None}
 
@@ -388,8 +359,6 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
                                 procs = self._find_live_mapdl_processes()
                                 if not procs:
                                     raise MapdlDidNotStart("MAPDL process has died.")
-                                # Cache discovered PIDs without overwriting the
-                                # original process handle (it may be a terminal).
                                 self._pids = [int(p.pid) for p in procs]
 
                         except Exception as exc:
@@ -404,7 +373,6 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
                 monitor_exception["error"] = exc
                 monitor_stop_event.set()
 
-        # Only start monitoring for local instances with a process handle and path.
         monitor_thread = None
         if self._local and self._mapdl_process and self._path:
             monitor_thread = threading.Thread(target=monitor_mapdl_alive, daemon=True)
@@ -415,7 +383,6 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
             max_time = time.time() + timeout
             i = 1
             while time.time() < max_time and i <= n_attempts:
-                # Propagate any exception raised by the monitor thread.
                 monitor_error = monitor_exception["error"]
                 if monitor_error is not None:
                     self._log.debug(
@@ -434,7 +401,6 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
                     break
 
             else:
-                # Exhausted attempts / timeout — build an informative message.
                 msg = (
                     f"Unable to connect to MAPDL gRPC instance at "
                     f"{self._channel_str}.\nReached either maximum amount of "
@@ -449,7 +415,6 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
                         " but PyMAPDL cannot connect to it."
                     )
 
-                # Double-check using cached _pids.
                 cached_proc = self._find_processes_from_cached_pids()
                 cached_pid = cached_proc[0].pid if cached_proc else None
 
@@ -468,8 +433,6 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
                         msg + f" The MAPDL process has died{pid_msg}."
                     )
 
-            # Raise any deferred monitor exception (e.g. when the loop broke
-            # early because check_process_is_alive failed inline).
             monitor_error = monitor_exception["error"]
             if monitor_error is not None:
                 raise monitor_error
@@ -529,11 +492,10 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
         self._state = grpc.channel_ready_future(self._channel)
         self._stub = mapdl_grpc.MapdlServiceStub(self._channel)
 
-        # verify connection
         tstart = time.time()
         while ((time.time() - tstart) < timeout) and not self._state._matured:
             if stop_event is not None and stop_event.is_set():
-                return False  # Monitor signalled process death — bail immediately
+                return False
             time.sleep(0.01)
 
         if not self._state._matured:  # pragma: no cover
@@ -558,7 +520,6 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
 
         Uses cached ``_server_version_cache`` to avoid unnecessary communication.
         """
-        # check cache
         if self._server_version_cache is None:
             self._server_version_cache = self._get_server_version()
         return self._server_version_cache
@@ -588,7 +549,6 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
 
     def _verify_local(self):
         """Check if Python is local to the MAPDL instance."""
-        # Verify if python has assess to the MAPDL directory.
         if self._local:
             directory = self.directory
 
@@ -646,9 +606,6 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
             jobname = self._jobname or "file"
         pattern = re.compile(rf"{re.escape(jobname)}(\d*)\.err")
 
-        # Each file with the value used to choose the main file: the
-        # modification time for a local instance; for a remote one, whether it
-        # is 'JOBNAME.err'.
         files: dict[Path | PurePosixPath, float] = {}
         if self._local:
             if directory is None:
