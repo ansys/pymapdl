@@ -24,9 +24,10 @@
 
 import weakref
 
+import numpy as np
+
 from ansys.mapdl.core.errors import MapdlRuntimeError
 from ansys.mapdl.core.misc import requires_package, supress_logging
-import numpy as np
 
 COMPONENT_STRESS_TYPE = ["X", "Y", "Z", "XY", "YZ", "XZ"]
 PRINCIPAL_TYPE = ["1", "2", "3"]
@@ -144,7 +145,6 @@ class PostProcessing:
         info = "PyMAPDL PostProcessing Instance\n"
         info += f"\tActive Result File:    {self.filename}\n"
 
-        # If there is no result file, this fails.
         try:
             nsets = int(self.nsets)
         except MapdlRuntimeError as error:
@@ -208,6 +208,9 @@ class PostProcessing:
     def frequency_values(self) -> np.ndarray:
         """Return an array of the frequency values for all result sets.
 
+        MAPDL stores frequencies as time values, so this equals
+        :attr:`time_values`.
+
         Returns
         -------
         numpy.ndarray
@@ -222,7 +225,6 @@ class PostProcessing:
         array([ 220.,  240.,  260.,  280.,  300.,  320.,  340.,  360.,  380.,
         400.,  420.,  440.])
         """
-        # Because in MAPDL is the same.
         return self.time_values
 
     @property
@@ -347,7 +349,6 @@ class PostProcessing:
         Please reference your Ansys help manual ``*VGET`` command tables
         for all the available ``*VGET`` values.
         """
-        # using _ndof_rst instead of get_array because it is wrapped to check the rst.
         values = self._ndof_rst(item=item, it1num=comp)
         mask = self.selected_nodes
         try:
@@ -691,7 +692,7 @@ class PostProcessing:
             nodes_ids = self._mapdl.get_array("NODE", item1="NLIST")
             nodes_loc = self._mapdl.mesh.nodes
 
-            # keep selected elements touching a selected node, then their nodes to avoid a segfault
+            # Plotting elements whose nodes are unselected segfaults VTK.
             self._mapdl.esln("R", 0, return_mapdl_output=True)
             if not self._mapdl.get_value("ELEM", 0, "COUNT"):
                 raise MapdlRuntimeError(
@@ -703,9 +704,7 @@ class PostProcessing:
             all_scalars = np.zeros(mask.size)
             all_scalars[mask] = scalars
 
-            # we can directly the node numbers as the array of selected
-            # nodes will be a mask sized to the highest node index - 1
-            surf = self._mapdl.mesh._surf  # problem here
+            surf = self._mapdl.mesh._surf
             node_id = surf["ansys_node_num"].astype(np.int32) - 1
             all_scalars = all_scalars[node_id]
 
@@ -737,63 +736,22 @@ class PostProcessing:
         from ansys.mapdl.core.plotting.visualizer import MapdlPlotter
 
         with self._mapdl.save_selection:
-            # Select nodes to avoid segfault
+            # Plotting elements whose nodes are unselected segfaults VTK.
             self._mapdl.nsle("s", "all")
 
-            # Getting mesh
             surf = self._mapdl.mesh._surf
 
-            # as ``disp`` returns the result for all nodes/elems, we need all node/elem numbers
-            # and to index to the output node numbers
             if hasattr(self._mapdl.mesh, "enum_all"):
                 enum = self._mapdl.mesh.enum_all
             else:
                 enum = self._all_enum
 
-            #######################################################################
-            # Bool operations
-            # ===============
-            # I'm going to explain this clearly because it can be confusing for the
-            # future developers (me).
-            # This explanation is based in scalars (`element_values`) NOT having the
-            # full elements (selected and not selected) size.
-            #
-            # First, it's possible that there are duplicated element numbers,
-            # in the surf object returned by Pyvista.
-            # Therefore we need to get the unique values and a reverse index, to
-            # later convert the MAPDL values to Pyvista values.
+            # ``surf`` can repeat an element number.
             uni, ridx = np.unique(surf["ansys_elem_num"], return_inverse=True)
-            # which means that, uni is the id of mapdl elements in the polydata
-            # object. These elements does not need to be in order, and there can be
-            # duplicated!
-            # Hence:
-            # uni[ridx] = surf["ansys_elem_num"]
-            #
-            # Let's notice that:
-            # * enum[self.selected_elements] is mapdl selected elements ids in MAPDL notation.
-            #
-            # Theoretical approach
-            # --------------------
-            # The theoretical approach will be using an intermediate array of the
-            # size of the MAPDL total number of elements (we do not care about selected).
-            #
             values = np.zeros(enum.shape)
-            #
-            # Then assign the MAPDL values for the selected element (scalars)
-            #
             values[self.selected_elements] = scalars
-            #
-            # Because values are in order, but with python notation, then we can do:
-            #
-            surf_values = values[
-                uni - 1
-            ]  # -1 to set MAPDL element indexing to python indexing
-            #
-            # Then to account for the original Pyvista object:
-            #
+            surf_values = values[uni - 1]
             surf_values = surf_values[ridx]
-            #
-            #######################################################################
 
             meshes = self._result_meshes(
                 surf, surf_values, kwargs.pop("stitle", ""), kund
@@ -818,7 +776,6 @@ class PostProcessing:
             self._mapdl.allsel()
             enum = self._mapdl.get_array("ELEM", item1="ELIST")
 
-            # rerun if encountered weird edge case of negative first index.
             if enum[0] == -1:
                 enum = self._mapdl.get_array("ELEM", item1="ELIST")
 

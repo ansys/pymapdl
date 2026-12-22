@@ -39,13 +39,13 @@ except ImportError:
 from pyvista.core.utilities.helpers import wrap
 from pyvista.core.utilities.misc import _NoNewAttrMixin
 
-# I dont want to have to fix a very recent lower bound for pyvista.
-# Hence I'm copying what I need from there.
-# copied from pyvista source code:
-# https://github.com/pyvista/pyvista/blob/35396c2e7645a6b57ad30d25ac1893f2141aab95/pyvista/core/utilities/geometric_sources.py#L2254
-
 
 class ArrowSource(_vtk.vtkArrowSource, _NoNewAttrMixin):
+    """Arrow source copied from PyVista to avoid a recent PyVista lower bound.
+
+    Source: https://github.com/pyvista/pyvista/blob/35396c2e7645a6b57ad30d25ac1893f2141aab95/pyvista/core/utilities/geometric_sources.py#L2254
+    """
+
     def __init__(
         self,
         tip_length=0.25,
@@ -74,11 +74,12 @@ class ArrowSource(_vtk.vtkArrowSource, _NoNewAttrMixin):
         return wrap(self.GetOutput())
 
 
-# Symbols for constrains
 class DefaultSymbol:
-    # Class to store the symbols because of https://github.com/ansys/pymapdl/issues/2872
-    # To solve that issue, we avoid having to load the pyvista attributes when the module is load.
-    # Instead we set the parameters at calling
+    """Boundary condition symbols, built on first call.
+
+    Importing this module must not load PyVista attributes, see
+    https://github.com/ansys/pymapdl/issues/2872.
+    """
 
     def __init__(self):
         self._configured = False

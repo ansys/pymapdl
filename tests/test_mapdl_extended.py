@@ -222,3 +222,14 @@ def test_aplot_area_colors_validate_per_area_values():
     )
     with pytest.raises(ValueError, match="should be the same"):
         colors(areas, ["red"])
+
+
+@requires("matplotlib")
+def test_aplot_area_colors_cap_the_palette_at_256():
+    from ansys.mapdl.core._mapdl_extended.plotting_commands import (
+        _ExtendedPlottingCommandsMixin,
+    )
+
+    colors = _ExtendedPlottingCommandsMixin._aplot_area_colors(np.arange(1, 301), True)
+
+    assert colors.shape == (256, 4)
