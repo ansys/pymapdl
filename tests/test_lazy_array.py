@@ -24,6 +24,7 @@
 
 from unittest.mock import MagicMock, call
 
+import grpc
 import numpy as np
 import pytest
 
@@ -592,4 +593,18 @@ def test_exit_raises_other_lazy_cleanup_errors_after_release():
     with pytest.raises(RuntimeError, match="delete failed"):
         mapdl.exit(force=True)
 
+    mapdl._release_resources.assert_called_once()
+
+
+@pytest.mark.parametrize("state", ["SHUTDOWN", "TRANSIENT_FAILURE"])
+def test_exit_skips_lazy_cleanup_rpc_when_channel_dead(state):
+    """A dead channel means no delete RPC: just forget the parameters."""
+    mapdl = _mock_grpc_mapdl_for_exit()
+    mapdl._channel = MagicMock()
+    mapdl._channel_state = getattr(grpc.ChannelConnectivity, state)
+
+    mapdl.exit(force=True)
+
+    mapdl.run.assert_not_called()
+    assert not mapdl._lazy_array_parameters
     mapdl._release_resources.assert_called_once()
