@@ -25,8 +25,11 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+import os
 from pathlib import Path
 import re
+import shutil
+import tempfile
 from typing import Any
 
 from ansys.mapdl.reader import _archive
@@ -868,3 +871,294 @@ def _write_mesh_archive(data: _MeshData, path: str | Path) -> None:
                 fid.write(
                     _fixed_width_ints(items[None, full:], width).tobytes() + b"\n"
                 )
+
+
+# Raw element node counts that identify one cell shape, and those that need ``etype``.
+_RAW_CELL_TYPES = {
+    1: CellType.VERTEX,
+    2: CellType.LINE,
+    5: CellType.PYRAMID,
+    10: CellType.QUADRATIC_TETRA,
+    13: CellType.QUADRATIC_PYRAMID,
+    15: CellType.QUADRATIC_WEDGE,
+    20: CellType.QUADRATIC_HEXAHEDRON,
+}
+_AMBIGUOUS_SIZES = {
+    3: "QUADRATIC_EDGE or TRIANGLE",
+    4: "QUAD or TETRA",
+    6: "QUADRATIC_TRIANGLE or WEDGE",
+    8: "QUADRATIC_QUAD or HEXAHEDRON",
+}
+_CELL_POINTS = {
+    celltype: max(slots) + 1
+    for cells in _LAYOUTS.values()
+    for celltype, slots in cells.items()
+}
+# ``meshio`` readers store metadata such as ``gmsh:bounding_entities`` as sets.
+_MESHIO_METADATA = ("gmsh:", "medit:", "ansys:")
+
+
+def _vtk_cells(sizes: NDArray[np.int64], connectivity: Any) -> NDArray[np.int64]:
+    """Return the legacy VTK cell array ``[n0, p..., n1, p..., ...]``."""
+    return np.insert(
+        np.asarray(connectivity, np.int64), np.cumsum(sizes) - sizes, sizes
+    )
+
+
+def _coordinates(points: Any) -> NDArray[np.float64]:
+    """Return a copy of ``(N, 2)`` or ``(N, 3)`` coordinates as ``(N, 3)``."""
+    coords = np.array(points, np.float64)
+    if coords.ndim != 2 or coords.shape[1] not in (2, 3):
+        raise ValueError(
+            f"Node coordinates must have shape (N, 2) or (N, 3), not {coords.shape}."
+        )
+    if coords.shape[1] == 2:
+        return np.column_stack([coords, np.zeros(len(coords))])
+    return coords
+
+
+def _raw_cell_type(
+    size: int, etype: Any, existing_etypes: Mapping[int, int]
+) -> CellType:
+    """Return the cell type of raw ``size``-node elements, using ``etype`` if ambiguous."""
+    if size in _RAW_CELL_TYPES:
+        return _RAW_CELL_TYPES[size]
+    if size not in _AMBIGUOUS_SIZES:
+        raise ValueError(f"{size}-node elements are not supported.")
+    if etype is None:
+        raise ValueError(
+            f"{size}-node elements are ambiguous ({_AMBIGUOUS_SIZES[size]}); "
+            "pass `etype` to choose the element type."
+        )
+    if isinstance(etype, Mapping):
+        candidates = list(dict.fromkeys(_cell_type(key) for key in etype))
+    else:
+        number = existing_etypes[int(etype)] if _is_int(etype) else etype
+        candidates = list(_LAYOUTS[_ELEMENTS[_element_number(number)][1]])
+    matches = [c for c in candidates if _CELL_POINTS.get(c) == size]
+    if not matches:
+        raise ValueError(
+            f"Element type {etype!r} does not support {size}-node elements."
+        )
+    return matches[0]
+
+
+def _grid_from_arrays(
+    nodes: Any, elements: Any, etype: Any, existing_etypes: Mapping[int, int]
+) -> pv.UnstructuredGrid:
+    """Build a grid from coordinates and 0-based element node indices."""
+    points = _coordinates(nodes)
+    uniform = isinstance(elements, np.ndarray) and elements.ndim == 2
+    if uniform:
+        sizes = np.full(len(elements), elements.shape[1], np.int64)
+        connectivity = elements.ravel()
+    else:
+        cells = [np.asarray(cell) for cell in elements]
+        if any(cell.ndim != 1 for cell in cells):
+            raise ValueError(
+                "`elements` must be a 2D array or a sequence of 1D node index arrays."
+            )
+        sizes = np.array([cell.size for cell in cells], np.int64)
+        connectivity = np.concatenate(cells) if cells else np.empty(0, np.int64)
+    if not sizes.size:
+        raise ValueError("`elements` must contain at least one element.")
+    if (sizes == 0).any():
+        raise ValueError("Every element must be a non-empty sequence of node indices.")
+    if not np.issubdtype(connectivity.dtype, np.integer):
+        raise ValueError("Element node indices must be integers.")
+
+    outside = (connectivity < 0) | (connectivity >= len(points))
+    if outside.any():
+        owner = np.repeat(np.arange(sizes.size), sizes)
+        raise ValueError(
+            f"Element {owner[outside][0]} references node indices outside "
+            f"[0, {len(points)})."
+        )
+    if uniform:
+        rows = np.sort(elements, axis=1)
+        repeated = (rows[:, 1:] == rows[:, :-1]).any(axis=1)
+    else:
+        owner = np.repeat(np.arange(sizes.size), sizes)
+        order = np.lexsort((connectivity, owner))
+        same = (np.diff(connectivity[order]) == 0) & (np.diff(owner[order]) == 0)
+        repeated = np.zeros(sizes.size, bool)
+        repeated[owner[order][1:][same]] = True
+    if repeated.any():
+        raise ValueError(f"Element {np.flatnonzero(repeated)[0]} repeats node indices.")
+
+    unique, inverse = np.unique(sizes, return_inverse=True)
+    celltypes = np.array(
+        [_raw_cell_type(int(size), etype, existing_etypes) for size in unique]
+    )[inverse]
+    return pv.UnstructuredGrid(_vtk_cells(sizes, connectivity), celltypes, points)
+
+
+def _grid_from_meshio(mesh: Any) -> pv.UnstructuredGrid:
+    """Convert a duck-typed ``meshio.Mesh`` without modifying it."""
+    celltypes, sizes, connectivity = [], [], []
+    block_cells: list[NDArray[np.int64]] = []
+    type_blocks: dict[str, list[NDArray[np.int64]]] = {}
+    start = 0
+    for block in mesh.cells:
+        if block.type not in _MESHIO_CELL_TYPES:
+            raise ValueError(f"Unsupported meshio cell type {block.type!r}.")
+        data = np.asarray(block.data, np.int64)
+        block_cells.append(np.arange(start, start + len(data)))
+        start += len(data)
+        type_blocks.setdefault(block.type, []).append(block_cells[-1])
+        celltypes.append(np.full(len(data), _MESHIO_CELL_TYPES[block.type], np.uint8))
+        sizes.append(np.full(len(data), data.shape[1]))
+        connectivity.append(data.ravel())
+    if not start:
+        raise ValueError("The meshio mesh has no cells.")
+    type_cells = {kind: np.concatenate(blocks) for kind, blocks in type_blocks.items()}
+
+    grid = pv.UnstructuredGrid(
+        _vtk_cells(np.concatenate(sizes), np.concatenate(connectivity)),
+        np.concatenate(celltypes),
+        _coordinates(mesh.points),
+    )
+    for name, indices in (getattr(mesh, "point_sets", None) or {}).items():
+        if str(name).startswith(_MESHIO_METADATA):
+            continue
+        points = np.zeros(grid.n_points, bool)
+        points[np.asarray(indices, np.int64)] = True
+        grid.point_data[str(name)] = points
+    for name, mask in _meshio_cell_masks(mesh, grid, block_cells, type_cells).items():
+        grid.cell_data[name] = mask
+    return grid
+
+
+def _meshio_by_cell(
+    per_block: Any,
+    block_cells: list[NDArray[np.int64]],
+    type_cells: dict[str, NDArray[np.int64]],
+) -> list[tuple[NDArray[np.int64], NDArray[Any]]]:
+    """Pair block-aligned or cell-type-keyed values with their global cell indices."""
+    if isinstance(per_block, Mapping):
+        pairs = [(type_cells[kind], v) for kind, v in per_block.items()]
+    else:
+        pairs = list(zip(block_cells, per_block))
+    return [(cells, np.ravel(v)) for cells, v in pairs if v is not None]
+
+
+def _meshio_cell_masks(
+    mesh: Any,
+    grid: pv.UnstructuredGrid,
+    block_cells: list[NDArray[np.int64]],
+    type_cells: dict[str, NDArray[np.int64]],
+) -> dict[str, NDArray[np.bool_]]:
+    """Return cell masks from meshio ``cell_sets`` and Gmsh physical groups."""
+    masks: dict[str, NDArray[np.bool_]] = {}
+    for name, per_block in (getattr(mesh, "cell_sets", None) or {}).items():
+        if str(name).startswith(_MESHIO_METADATA):
+            continue
+        mask = masks.setdefault(str(name), np.zeros(grid.n_cells, bool))
+        for cells, local in _meshio_by_cell(per_block, block_cells, type_cells):
+            mask[cells[local.astype(np.int64)]] = True
+    tags = (getattr(mesh, "cell_data", None) or {}).get("gmsh:physical")
+    if tags is None:
+        return masks
+    physical = np.zeros(grid.n_cells, np.int64)
+    for cells, local in _meshio_by_cell(tags, block_cells, type_cells):
+        physical[cells] = local
+    celltypes = np.asarray(grid.celltypes)
+    unique, inverse = np.unique(celltypes, return_inverse=True)
+    dims = np.array([_CELL_DIMENSIONS[c] for c in unique.tolist()])[inverse]
+    for name, value in (getattr(mesh, "field_data", None) or {}).items():
+        tag_dim = np.ravel(value)
+        if tag_dim.size == 2:
+            group = (physical == tag_dim[0]) & (dims == tag_dim[1])
+            masks[str(name)] = masks.get(str(name), group) | group
+    return masks
+
+
+def _grid_from_cdb(
+    path: Path,
+    components: bool,
+    passthrough: Path | None,
+    direct_passthrough: bool = False,
+) -> pv.UnstructuredGrid | Path:
+    """Read the mesh blocks of a ``.cdb`` file, or copy them to ``passthrough`` for ``CDREAD``.
+
+    The blocks are copied, and ``passthrough`` returned, when
+    ``direct_passthrough`` is set (no parsing at all) or when the file uses
+    element types that cannot be rewritten, such as ``CONTA174``.
+    """
+    from ansys.mapdl.reader import Archive
+
+    from ansys.mapdl.core.mesh._formats import _filter_cdb, _ids_mask
+    from ansys.mapdl.core.mesh.mesh import _expand_etblock, _pack_keyopt_array
+
+    if passthrough is not None and direct_passthrough:
+        _filter_cdb(path, passthrough, components)
+        _expand_etblock(passthrough)
+        return passthrough
+    with tempfile.TemporaryDirectory() as tmpdir:
+        clean = Path(tmpdir) / "mesh.cdb"
+        _filter_cdb(path, clean, components)
+        _expand_etblock(clean)
+        archive = Archive(clean, force_linear=False)
+        numbers = set(np.asarray(archive.ekey).reshape(-1, 2)[:, 1].tolist())
+        if passthrough is not None and not numbers <= _ELEMENTS.keys():
+            shutil.copyfile(clean, passthrough)
+            return passthrough
+    for number in sorted(numbers):
+        _element_number(number)
+    grid = archive.grid
+    grid.cell_data["ansys_secnum"] = archive.section
+    grid.cell_data["ansys_esys"] = archive.element_coord_system()
+    keyopts = _pack_keyopt_array(archive.key_option)
+    if keyopts.size:
+        grid.field_data["ansys_keyopt"] = keyopts
+    for name, ids in archive.node_components.items():
+        grid.point_data[name] = _ids_mask(grid.point_data["ansys_node_num"], ids)
+    for name, ids in archive.element_components.items():
+        grid.cell_data[name] = _ids_mask(grid.cell_data["ansys_elem_num"], ids)
+    return grid
+
+
+def _read_mesh_file(
+    path: Path,
+    include_components: bool,
+    passthrough: Path | None,
+    direct_passthrough: bool = False,
+) -> Any:
+    """Read a mesh file into a PyVista dataset, a ``meshio.Mesh``, or a ``CDREAD`` path."""
+    from ansys.mapdl.core.mesh._formats import _require_meshio
+
+    if not path.is_file():
+        raise FileNotFoundError(f"Mesh file '{path}' does not exist.")
+    suffix = path.suffix.lower()
+    if suffix in (".cdb", ".inp"):
+        return _grid_from_cdb(path, include_components, passthrough, direct_passthrough)
+    if suffix in (".vtk", ".vtu", ".vtp", ".pvtu"):
+        return pv.read(path)
+    return _require_meshio(suffix, "Reading").read(path)
+
+
+def _as_grid(
+    mesh: Any,
+    etype: Any,
+    existing_etypes: Mapping[int, int],
+    include_components: bool,
+    passthrough: Path | None = None,
+    direct_passthrough: bool = False,
+) -> pv.UnstructuredGrid | Path:
+    """Convert a ``load_mesh`` input into a grid, or a filtered ``.cdb`` path to ``CDREAD``."""
+    if isinstance(mesh, (str, os.PathLike)):
+        mesh = _read_mesh_file(
+            Path(mesh), include_components, passthrough, direct_passthrough
+        )
+    if isinstance(mesh, (pv.UnstructuredGrid, Path)):
+        return mesh
+    if isinstance(mesh, pv.DataSet):
+        return mesh.cast_to_unstructured_grid()
+    if isinstance(mesh, tuple) and len(mesh) == 2:
+        return _grid_from_arrays(*mesh, etype, existing_etypes)
+    if hasattr(mesh, "points") and hasattr(mesh, "cells"):
+        return _grid_from_meshio(mesh)
+    raise TypeError(
+        "`mesh` must be a PyVista dataset, a meshio.Mesh, a (nodes, elements) "
+        f"tuple, or a mesh file path, not {type(mesh).__name__}."
+    )
