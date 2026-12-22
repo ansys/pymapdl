@@ -1,0 +1,194 @@
+{
+  "src/ansys/mapdl/core/_mapdl_core/execution.py": [
+    "# allow MAPDL to close the file"
+  ],
+  "src/ansys/mapdl/core/_mapdl_core/subsystems.py": [
+    "# CDWRITE needs every node of the selected elements to be selected."
+  ],
+  "src/ansys/mapdl/core/_mapdl_extended/aux15.py": [
+    "# MAPDL CAD imports require quoted paths (#2286).",
+    "# MAPDL CAD imports require quoted paths (#2286).",
+    "# MAPDL CAD imports require quoted paths (#2286)."
+  ],
+  "src/ansys/mapdl/core/_mapdl_extended/plotting_commands.py": [
+    "# *VGET has no SUM label for nodal DOF vectors.",
+    "# Point labels fail on duplicated points."
+  ],
+  "src/ansys/mapdl/core/_mapdl_grpc/connection.py": [
+    "# MAPDL process before declaring death.",
+    "# On Windows a terminal process can spawn MAPDL",
+    "# Only the actual channel contains the \"target\" member describing the address",
+    "# This method is relying on grpc channel's private attributes, fallback in case",
+    "# When creating interceptors, channels have a nested \"_channel\" member",
+    "# and then exit; try to discover the real",
+    "# containing the intercepted channel.",
+    "# it does not exist"
+  ],
+  "src/ansys/mapdl/core/_mapdl_grpc/health.py": [
+    "# MAPDL on v25.2 can answer 'Ctrl' with UNIMPLEMENTED on a new channel -> so a failed version check isn't proof that MAPDL is not alive.",
+    "# New threads cannot be started during interpreter shutdown, which",
+    "# is when '__del__' may run. Fall back to the direct call."
+  ],
+  "src/ansys/mapdl/core/_mapdl_grpc/lifecycle.py": [
+    "# MAPDL ignores EXIT unless it is at the Begin level."
+  ],
+  "src/ansys/mapdl/core/_mapdl_grpc/transport.py": [
+    "# Match all packages and services.",
+    "# see https://github.com/grpc/proposal/blob/master/A6-client-retries.md#retry-policy-capabilities"
+  ],
+  "src/ansys/mapdl/core/cli/exec.py": [
+    "# In-memory stream (StringIO / BytesIO) used by CliRunner or other",
+    "# Windows: select() only supports sockets.  Cannot check data",
+    "# availability, so fall through to stdin \u2014 may block if nothing is",
+    "# piped, but that is the expected behaviour on Windows.",
+    "# programmatic callers \u2013 always readable, never blocking."
+  ],
+  "src/ansys/mapdl/core/cli/help.py": [
+    "# :ref:, :class:, :func:, etc. in the docstring.",
+    "# Normalise rich-rst's unique OSC 8 IDs to the standard ``\\x1b]8;;url`` form",
+    "# Strip Sphinx roles that docutils does not understand natively; otherwise",
+    "# rich-rst emits \"System Message: Problematic Element\" panels for every",
+    "# so that two renders of the same docstring produce identical output."
+  ],
+  "src/ansys/mapdl/core/common_grpc.py": [
+    "# None is not allowed in MAPDL commands"
+  ],
+  "src/ansys/mapdl/core/constants.py": [
+    "# DCPLX",
+    "# DOUBLE",
+    "# FCPLX",
+    "# FLOAT",
+    "# HYPER",
+    "# INTEGER",
+    "# SHORT",
+    "# UNKNOWN"
+  ],
+  "src/ansys/mapdl/core/convert.py": [
+    "# Because of an extra comma added to toffst command when generating ds.dat.",
+    "# CMBLOCK,Cname,Entity,NUMITEMS,,,,,KOPT",
+    "# because the cmd_caps_short line and option line."
+  ],
+  "src/ansys/mapdl/core/database/database.py": [
+    "# From MAPDL ansysdef.inc include file",
+    "# database server must be run from the \"BEGIN\" level",
+    "# expected of the form 'Port : 50055'"
+  ],
+  "src/ansys/mapdl/core/database/nodes.py": [
+    "# INT32, DOUBLE, DOUBLE, DOUBLE, DOUBLE, DOUBLE, DOUBLE",
+    "# each \"chunk\" from MAPDL is organized as:",
+    "# n_nodes, node, node ... last_node",
+    "# where each node is"
+  ],
+  "src/ansys/mapdl/core/errors.py": [
+    "# \"Stream removed (CLIENT: Received message larger",
+    "# 'exit_signal == _SIGKILL' would be true when the exit signal is unknown.",
+    "# 'signal.SIGKILL' does not exist on Windows. Its value is 9 on every POSIX platform.",
+    "# On Windows the fallback only avoids an AttributeError: the return code of a",
+    "# Some gRPC versions wrap the message as",
+    "# blindly splitting on \"(\".",
+    "# process is never negative there, so the exit signal is always None and this",
+    "# received size is matched with a regex instead of",
+    "# than max (<received> vs. <limit>))\", so the",
+    "# value is never matched. 'None' is not used as the fallback because then"
+  ],
+  "src/ansys/mapdl/core/launcher/__init__.py": [
+    "# For UDS transport (Linux default), tell MAPDL which directory to",
+    "# create its socket in via ANSYS_MAPDL_UDS_PATH.  MAPDL always names",
+    "# the socket \"mapdl-{PORT}.sock\" inside that directory."
+  ],
+  "src/ansys/mapdl/core/launcher/config.py": [
+    "# Hostname cannot be resolved at configuration time (e.g. Docker",
+    "# Return as-is so the gRPC layer can attempt DNS resolution when",
+    "# service name before the container is fully registered in DNS).",
+    "# the connection is actually made."
+  ],
+  "src/ansys/mapdl/core/launcher/connection.py": [
+    "# Linux",
+    "# Linux, macOS and FreeBSD",
+    "# Process statuses from which a process can be killed normally. Statuses such",
+    "# as ``STATUS_ZOMBIE``, ``STATUS_STOPPED`` or ``STATUS_TRACING_STOP`` are",
+    "# deliberately excluded because those processes cannot be terminated cleanly."
+  ],
+  "src/ansys/mapdl/core/launcher/environment.py": [
+    "# If launching with mTLS, ensure MAPDL process receives the certificates",
+    "# endpoint with the same certificates.",
+    "# path via ANSYS_GRPC_CERTIFICATES so the server can start its secure gRPC"
+  ],
+  "src/ansys/mapdl/core/launcher/process.py": [
+    "# Keep a reference to the output file so _kill_process can close it",
+    "# ValueError: PyMemoryView_FromBuffer(): info -> buf must not be NULL",
+    "# When killing main process, a ValueError may be raised:",
+    "# explicitly.  When stdout=PIPE, process.stdout is the pipe; when",
+    "# stdout is a file Popen does not expose it, so we store it here."
+  ],
+  "src/ansys/mapdl/core/launcher/validation.py": [
+    "# On Windows, executability is typically determined by extension"
+  ],
+  "src/ansys/mapdl/core/licensing.py": [
+    "# permit flush"
+  ],
+  "src/ansys/mapdl/core/mapdl_console.py": [
+    "# commands might talk to a dead process...",
+    "# edge case: need to wait until process dies, otherwise future"
+  ],
+  "src/ansys/mapdl/core/mapdl_geometry.py": [
+    "# Compatibility with pyiges releases where CircularArc.to_vtk",
+    "# still calls ``transform`` without explicit ``inplace``."
+  ],
+  "src/ansys/mapdl/core/mapdl_grpc.py": [
+    "# ABORT argument is not surfaced in PyMAPDL because it is not documented in the manual",
+    "# CMD_MAX_LENGTH",
+    "# InputFileS is asynchronous; drain the stream before reusing the service.",
+    "# Otherwise MAPDL exits after repeated errors, including in batch mode.",
+    "# The CMATRIX command needs to run in non-interactive mode",
+    "# ansys decided that a jobname ended in a number needs a bonus \"_\"",
+    "# dense",
+    "# gRPC cannot run /INPUT directly.",
+    "# sparse"
+  ],
+  "src/ansys/mapdl/core/mesh/mesh.py": [
+    "# Uninitialized coordinates can crash VTK."
+  ],
+  "src/ansys/mapdl/core/mesh_grpc.py": [
+    "# Elements whose nodes are unselected segfault VTK."
+  ],
+  "src/ansys/mapdl/core/parameters.py": [
+    "# use C ordering"
+  ],
+  "src/ansys/mapdl/core/plotting/picker.py": [
+    "# This should be false to avoid a warning."
+  ],
+  "src/ansys/mapdl/core/plotting/plotting_defaults.py": [
+    "# Older PyVista releases",
+    "# PyVista 0.49",
+    "# pyvista >= 0.48"
+  ],
+  "src/ansys/mapdl/core/plotting/visualizer.py": [
+    "# Pass the theme explicitly: other packages (ansys-mapdl-reader, ansys-dpf-core) change the global font on import.",
+    "# PyVista keeps only the first of several labels on one point.",
+    "# Title last so labels cannot cover it.",
+    "# from: https://graphicdesign.stackexchange.com/a/77747/113009",
+    "# pyvista text actors use the global theme font, not the plotter theme"
+  ],
+  "src/ansys/mapdl/core/plugin.py": [
+    "# (e.g. \"*PLUG command : Open The lib...\" or \" : continuation...\")",
+    "# Use the internally tracked command list for cleanup \u2014 the unload",
+    "# load response (\"New command [...] registered\"), so _parse_commands",
+    "# response uses a different pattern (\"command [...] removed\") than the",
+    "# would not find anything here."
+  ],
+  "src/ansys/mapdl/core/post.py": [
+    "# Plotting elements whose nodes are unselected segfaults VTK.",
+    "# Plotting elements whose nodes are unselected segfaults VTK.",
+    "# ``surf`` can repeat an element number."
+  ],
+  "src/ansys/mapdl/core/reader/core.py": [
+    "# DPF frees these arrays with the operator.",
+    "# Upload to DPF is broken on Ubuntu: https://github.com/ansys/pydpf-core/issues/2254",
+    "# ``hostname -I`` is common but can list several addresses.",
+    "# ``ifconfig`` orders addresses reliably but is often missing;"
+  ],
+  "src/ansys/mapdl/core/report.py": [
+    "# deprecated in pyvista 0.40.0"
+  ]
+}
