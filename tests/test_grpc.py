@@ -444,6 +444,68 @@ def test_download(mapdl, cleared, tmpdir, files_to_download, expected_output):
         os.remove(file_)
 
 
+def test_download_creates_missing_parent_dirs(tmp_path):
+    mapdl = MapdlGrpc.__new__(MapdlGrpc)
+    mapdl._local = False
+    mapdl.list_files = lambda: ["myfile0.txt"]
+    mapdl.inquire = lambda strarray, func, arg1: True
+
+    def fake_download(
+        target_name, out_file_name=None, chunk_size=None, progress_bar=None
+    ):
+        with open(out_file_name, "w") as fid:
+            fid.write("data")
+
+    mapdl._download = fake_download
+    target_dir = tmp_path / "missing" / "nested"
+
+    mapdl.download("myfile0.txt", target_dir=str(target_dir))
+
+    assert (target_dir / "myfile0.txt").exists()
+
+
+def test_download_result_creates_missing_parent_dirs(tmp_path):
+    mapdl = MapdlGrpc.__new__(MapdlGrpc)
+    mapdl._local = False
+    mapdl._prioritize_thermal = False
+    mapdl.list_files = lambda: ["file.rst"]
+    mapdl.inquire = lambda strarray, func, arg1="": "file"
+
+    def fake_download(
+        target_name, out_file_name=None, chunk_size=None, progress_bar=None
+    ):
+        with open(out_file_name, "w") as fid:
+            fid.write("data")
+
+    mapdl._download = fake_download
+    path = tmp_path / "missing" / "nested"
+
+    mapdl.download_result(str(path))
+
+    assert (path / "file.rst").exists()
+
+
+def test_download_result_empty_path_uses_cwd(tmp_path, monkeypatch):
+    mapdl = MapdlGrpc.__new__(MapdlGrpc)
+    mapdl._local = False
+    mapdl._prioritize_thermal = False
+    mapdl.list_files = lambda: ["file.rst"]
+    mapdl.inquire = lambda strarray, func, arg1="": "file"
+
+    def fake_download(
+        target_name, out_file_name=None, chunk_size=None, progress_bar=None
+    ):
+        with open(out_file_name, "w") as fid:
+            fid.write("data")
+
+    mapdl._download = fake_download
+    monkeypatch.chdir(tmp_path)
+
+    mapdl.download_result(path="")
+
+    assert (tmp_path / "file.rst").exists()
+
+
 @pytest.mark.parametrize(
     "files_to_download,expected_output",
     [
