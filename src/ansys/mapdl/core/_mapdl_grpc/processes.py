@@ -702,7 +702,7 @@ class _GrpcProcessMixin(_GrpcMixinBase):
 
         if not self._pids and not self._mapdl_process:
             self._log.debug(
-                f"MAPDL process is not provided. PIDs could not be retrieved."
+                "MAPDL process is not provided. PIDs could not be retrieved."
             )
             return
         elif not self._pids:
@@ -712,7 +712,7 @@ class _GrpcProcessMixin(_GrpcMixinBase):
             try:
                 parent = psutil.Process(parent_pid)
             except psutil.NoSuchProcess:
-                self._log.debug(f"Parent process does not exist.")
+                self._log.debug("Parent process does not exist.")
                 return
 
             children = parent.children(recursive=True)

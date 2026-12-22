@@ -33,13 +33,13 @@ import weakref
 
 from ansys.api.mapdl.v0 import mapdl_pb2_grpc as mapdl_grpc
 from ansys.tools.common.versioning import version_string_as_tuple
+import grpc
 
 from ansys.mapdl.core.errors import (
     MapdlConnectionError,
     MapdlDidNotStart,
     MapdlRuntimeError,
 )
-import grpc
 
 from . import _GrpcMixinBase
 
@@ -416,12 +416,13 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
             i = 1
             while time.time() < max_time and i <= n_attempts:
                 # Propagate any exception raised by the monitor thread.
-                if monitor_exception["error"] is not None:
+                monitor_error = monitor_exception["error"]
+                if monitor_error is not None:
                     self._log.debug(
                         "Monitor detected MAPDL process issue, "
                         "stopping connection attempts"
                     )
-                    raise monitor_exception["error"]
+                    raise monitor_error
 
                 self._log.debug("Connection attempt %d", i)
                 connected = self._connect(
@@ -469,8 +470,9 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
 
             # Raise any deferred monitor exception (e.g. when the loop broke
             # early because check_process_is_alive failed inline).
-            if monitor_exception["error"] is not None:
-                raise monitor_exception["error"]
+            monitor_error = monitor_exception["error"]
+            if monitor_error is not None:
+                raise monitor_error
 
         finally:
             monitor_stop_event.set()

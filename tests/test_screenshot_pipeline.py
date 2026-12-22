@@ -26,13 +26,13 @@ import logging
 import os
 from unittest.mock import MagicMock, patch
 
-import numpy as np
 import pytest
 
 from ansys.mapdl.core.errors import MapdlRuntimeError
 from ansys.mapdl.core.mapdl_extended import _MapdlExtended
 from ansys.mapdl.core.mapdl_grpc import MapdlGrpc
 from conftest import requires
+import numpy as np
 
 
 class ScriptedMapdl(_MapdlExtended):
