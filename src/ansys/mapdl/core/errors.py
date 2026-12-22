@@ -53,18 +53,17 @@ SIGINT_TRACKER: List[bool] = []
 # 'exit_signal == _SIGKILL' would be true when the exit signal is unknown.
 _SIGKILL: int = getattr(signal, "SIGKILL", 9)
 
-# Configuration of 'protect_grpc' wrapper
 N_ATTEMPTS = 5
 INITIAL_BACKOFF = 0.1
 MULTIPLIER_BACKOFF = 2
 
-# How much of the MAPDL error file is shown when the MAPDL process dies. The file
-# can grow to tens of megabytes, so only its end is read.
+#: Bytes read from the end of an error file, which can reach tens of megabytes.
 ERROR_FILE_TAIL_BYTES = 4096
+#: Non-empty lines shown from the end of each MAPDL error file.
 ERROR_FILE_TAIL_LINES = 20
-# In distributed mode, at most this many 'JOBNAMEx.err' files (x > 0) are shown.
+#: Maximum number of ``JOBNAMEx.err`` files (x > 0) shown in distributed mode.
 ERROR_FILE_MAX_WORKER_FILES = 3
-# MAPDL uses the same headers in command output and error files.
+#: Message headers that make a ``JOBNAMEx.err`` file (x > 0) worth showing.
 ERROR_FILE_HEADERS = ("*** FATAL ***", "*** ERROR ***")
 _MESSAGE_HEADER_RE = re.compile(r"\*\*\* [A-Z]+ \*\*\*")
 
@@ -87,17 +86,15 @@ TYPE_MSG: str = (
 @cache
 def terminal_support_color() -> bool:
     """Check if the terminal supports color output."""
-    # This is a simple check, you can expand it based on your requirements
     return sys.stdout.isatty()
 
 
 class bcolors(Enum):
-    NOTES = "\033[92m"  # Green
-    WARNINGS = "\033[93m"  # Yellow
-    ERRORS = "\033[91m"  # Red
-    INFO = "\033[94m"  # Blue
+    NOTES = "\033[92m"
+    WARNINGS = "\033[93m"
+    ERRORS = "\033[91m"
+    INFO = "\033[94m"
 
-    # ANSI escape sequences for colors
     HEADER = "\033[95m"
     OKBLUE = "\033[94m"
     OKCYAN = "\033[96m"
@@ -118,16 +115,13 @@ def color_text(text: str, color: str, bold: bool = False) -> str:
     return text
 
 
-## Abraham class
 class MapdlException(Exception):
     """MAPDL general exception"""
 
     def __init__(self, msg: str = "", notes: str = ""):
-
         if msg:
             msg_lines = msg.splitlines()
 
-            # If there are multiple lines, color the first line
             msg_lines_ = [color_text(msg_lines[0], "ERRORS", True)]
             msg_lines_.extend(msg_lines[1:])
 
@@ -146,7 +140,6 @@ class MapdlException(Exception):
         return msg
 
 
-## Main subclasses
 class MapdlValueError(MapdlException, ValueError):
     """MAPDL Value error"""
 
@@ -165,7 +158,6 @@ class MapdlRuntimeError(MapdlException, RuntimeError):
     pass
 
 
-## Inheritated
 class ANSYSDataTypeError(MapdlValueError):
     """Raised when and invalid data type is sent to APDLMath"""
 
@@ -321,7 +313,6 @@ class NotAvailableLicenses(MapdlDidNotStart):
 class IncorrectWorkingDirectory(OSError, MapdlRuntimeError):
     """Raised when the MAPDL working directory does not exist."""
 
-    # The working directory specified (wrong_path) is not a directory.
     pass
 
 
@@ -431,7 +422,6 @@ class PluginUnloadError(PluginError):
         super().__init__(msg)
 
 
-# handler for protect_grpc
 def handler(sig, frame):  # pragma: no cover
     """Pass signal to custom interrupt handler."""
     logger.info(
@@ -454,7 +444,6 @@ def protect_grpc(func: Callable) -> Callable:
     def wrapper(*args, **kwargs):
         """Capture gRPC exceptions and KeyboardInterrupt"""
 
-        # capture KeyboardInterrupt
         old_handler = None
         if threading.current_thread().__class__.__name__ == "_MainThread":
             if threading.current_thread().is_alive():
@@ -471,7 +460,6 @@ def protect_grpc(func: Callable) -> Callable:
             try:
                 out = func(*args, **kwargs)
 
-                # Exit while-loop if success
                 break
 
             except ValueError as error:
@@ -486,10 +474,6 @@ def protect_grpc(func: Callable) -> Callable:
                 ) from error
 
             except grpc.FutureCancelledError as error:
-                # Raised by 'MapdlGrpc._watched_call' cancelling the in-flight
-                # call once the channel connectivity callback confirms the
-                # transport is dead ('TRANSIENT_FAILURE'/'SHUTDOWN'), rather
-                # than letting the call hang indefinitely.
                 mapdl = retrieve_mapdl_from_args(args)
                 channel_state = getattr(mapdl, "channel_state", None)
                 mapdl._log.debug(
@@ -500,11 +484,9 @@ def protect_grpc(func: Callable) -> Callable:
                     "The in-flight gRPC call was cancelled because the channel "
                     f"connectivity became '{channel_state}'."
                 )
-                # A dead channel does not mean that MAPDL died, so its process
-                # is checked before showing its error file.
                 try:
                     process_exited = mapdl._wait_for_process_exit()
-                except (psutil.Error, OSError):  # The message must still be raised.
+                except (psutil.Error, OSError):
                     process_exited = None
 
                 if process_exited is False:
@@ -517,20 +499,18 @@ def protect_grpc(func: Callable) -> Callable:
                         msg += " The MAPDL process has exited."
                     else:
                         msg += " MAPDL might have died or stopped answering."
-                    # If MAPDL died, the reason is often only in its error file.
                     error_file_tail = _get_error_file_tail(mapdl)
                     if error_file_tail:
                         msg = f"{msg}\n{error_file_tail}"
                 raise MapdlConnectionError(msg) from error
 
-            except grpc.RpcError as error:
+            except grpc.RpcError as error:  # ADR-0006
                 mapdl = retrieve_mapdl_from_args(args)
 
                 mapdl._log.debug(
                     f"A gRPC error has been detected: {error.code()}: {error.details()}"
                 )
 
-                # A response-size limit cannot be repaired by replaying the command.
                 if error.code() == grpc.StatusCode.RESOURCE_EXHAUSTED:
                     if "Received message larger than max" in error.details():
                         # Some gRPC versions wrap the message as
@@ -551,8 +531,6 @@ def protect_grpc(func: Callable) -> Callable:
                             f"$ export PYMAPDL_MAX_MESSAGE_LENGTH={lim_}"
                         )
 
-                # A method the server refuses is not repaired by replaying the call,
-                # and MAPDL is still alive (commands keep working), so don't mark it exited.
                 if error.code() == grpc.StatusCode.UNIMPLEMENTED:
                     raise MapdlgRPCError(
                         f"UNIMPLEMENTED: '{func.__name__}' was refused by the MAPDL server."
@@ -561,12 +539,8 @@ def protect_grpc(func: Callable) -> Callable:
                 if not mapdl.exited:
                     i_attemps += 1
                     if i_attemps <= n_attempts:
+                        wait = initial_backoff * multiplier_backoff**i_attemps
 
-                        wait = (
-                            initial_backoff * multiplier_backoff**i_attemps
-                        )  # Exponential backoff
-
-                        # reconnect
                         mapdl._log.debug(
                             f"Re-connection attempt {i_attemps} after waiting {wait:0.3f} seconds"
                         )
@@ -581,27 +555,19 @@ def protect_grpc(func: Callable) -> Callable:
                         if connected:
                             continue
 
-                # Custom errors
                 reason = ""
                 suggestion = ""
 
-                # Every try to reconnecto to MAPDL failed
-                # So let's avoid execution from now on.
-                # The above exception should not break the channel.
                 mapdl._exited = True
 
                 if error.code() == grpc.StatusCode.UNAVAILABLE:
-                    # Very likely the MAPDL server has died.
                     suggestion = _build_unavailable_suggestion(mapdl)
 
-                # Generic error
                 handle_generic_grpc_error(error, func, args, kwargs, reason, suggestion)
 
-        # No exceptions
         if threading.current_thread().__class__.__name__ == "_MainThread":
             received_interrupt = bool(SIGINT_TRACKER)
 
-            # always clear and revert to old handler
             SIGINT_TRACKER.clear()
             if old_handler:
                 signal.signal(signal.SIGINT, old_handler)
@@ -676,7 +642,6 @@ def _build_unavailable_suggestion(mapdl: "MapdlGrpc") -> str:
 
 
 def retrieve_mapdl_from_args(args: tuple[Any, ...]) -> "MapdlGrpc":
-    # can't use isinstance here due to circular imports
     try:
         class_name = args[0].__class__.__name__
     except (IndexError, AttributeError):
@@ -802,7 +767,7 @@ def _get_error_file_tail(
 
     try:
         main_file, worker_paths = mapdl._error_files()
-    except (OSError, ValueError):  # The message must still be raised.
+    except (OSError, ValueError):
         return ""
     worker_files = list(enumerate(worker_paths, start=1))
 
@@ -849,11 +814,14 @@ def handle_generic_grpc_error(
     reason: str = "",
     suggestion: str = "",
 ):
-    """Handle non-custom gRPC errors"""
+    """Handle non-custom gRPC errors.
+
+    If MAPDL died, the end of its error file is added to the message before
+    ``exit()`` runs, because exiting can remove the working directory.
+    """
 
     mapdl = retrieve_mapdl_from_args(args)
 
-    # trying to get "cmd" argument:
     cmd = args[1] if len(args) >= 2 else ""
     cmd = kwargs.get("cmd", cmd)
 
@@ -882,20 +850,14 @@ def handle_generic_grpc_error(
         f"Full error:\n{error}"
     )
 
-    # Generic error
-    # Test if MAPDL is alive or not.
     if mapdl.is_alive:
         raise MapdlRuntimeError(msg)
 
     else:
-        # The reason why MAPDL died is often only in its error file. Read it
-        # before exiting, which might remove the working directory.
         error_file_tail = _get_error_file_tail(mapdl)
         if error_file_tail:
             msg = f"{msg}\n{error_file_tail}"
 
-        # Making sure we do not keep executing gRPC calls.
-        # Must close unfinished processes
         mapdl.exit()
         raise MapdlExitedError(msg)
 
@@ -940,7 +902,6 @@ def protect_from(
                     condition is None or condition
                 ):
                     pass
-                # everything else raises
                 else:
                     raise e
 
