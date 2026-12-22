@@ -23,6 +23,8 @@
 """Test mesh"""
 
 import os
+from pathlib import Path
+import shutil
 import threading
 from unittest.mock import MagicMock
 
@@ -38,6 +40,20 @@ from ansys.mapdl.core import examples
 from ansys.mapdl.core.errors import MapdlConnectionError
 from ansys.mapdl.core.mapdl_grpc import MapdlGrpc
 from ansys.mapdl.core.mesh_grpc import MeshGrpc
+from mesh_test_utils import (
+    CDWRITE_26_1,
+    HEX_CORNERS,
+    HEX_EDGES,
+    TET_CORNERS,
+    TET_EDGES,
+    _single_element_mapdl,
+    _two_tet_mapdl,
+)
+
+if has_dependency("pyvista") and has_dependency("ansys-mapdl-reader"):
+    from ansys.mapdl.reader import Archive
+
+    from ansys.mapdl.core.mesh.mesh import _expand_etblock
 
 
 def test_empty_model(mapdl, cleared):
@@ -264,6 +280,22 @@ def test_save(mapdl, cube_geom_and_mesh):
         os.remove(fname)
 
 
+@requires("pyvista")
+def test_grid_keeps_quadratic_tetrahedra(mapdl, cleared):
+    mapdl.prep7()
+    mapdl.et(1, 187)
+    mapdl.block(0, 1, 0, 1, 0, 1)
+    mapdl.esize(0.5)
+    mapdl.vmesh("ALL")
+
+    grid = mapdl.mesh.grid
+
+    assert set(grid.celltypes) == {pv.CellType.QUADRATIC_TETRA}
+    assert grid.n_points == mapdl.mesh.n_node
+    assert grid.cell_data["ansys_secnum"].tolist() == [1] * grid.n_cells
+    assert mapdl.mesh._surf.is_all_triangles
+
+
 def test_key_option(mapdl, contact_geom_and_mesh):
     assert mapdl.mesh.key_option is not None
     assert isinstance(mapdl.mesh.key_option, dict)
@@ -447,3 +479,93 @@ class TestUpdateCacheIsSerial:
             mesh._update_cache()
 
         mesh._update_node_coord.assert_not_called()
+
+
+@requires("pyvista")
+@requires("ansys-mapdl-reader")
+class TestMeshGrid:
+    @pytest.mark.parametrize(
+        "corners,edges,ansys_type,celltype",
+        [
+            (TET_CORNERS, TET_EDGES, 187, "QUADRATIC_TETRA"),
+            (HEX_CORNERS, HEX_EDGES, 186, "QUADRATIC_HEXAHEDRON"),
+        ],
+    )
+    def test_grid_preserves_quadratic_cell_types(
+        self, corners, edges, ansys_type, celltype
+    ):
+        mapdl = _single_element_mapdl(corners, edges, ansys_type)
+
+        grid = mapdl.mesh.grid
+
+        assert grid.celltypes.tolist() == [pv.CellType[celltype]]
+        assert grid.n_points == len(corners) + len(edges)
+        assert mapdl.mesh._surf.n_points == len(corners)
+
+    def test_grid_carries_section_esys_and_keyopt_metadata(self):
+        mapdl = _two_tet_mapdl(keyopts={2: 1, 5: 3})
+
+        grid = mapdl.mesh.grid
+
+        assert grid.cell_data["ansys_secnum"].tolist() == [1, 3]
+        assert grid.cell_data["ansys_esys"].tolist() == [0, 11]
+        keyopt = grid.field_data["ansys_keyopt"]
+        assert keyopt.dtype == np.int32
+        assert keyopt.tolist() == [[1, 2, 1], [1, 5, 3]]
+
+    def test_grid_omits_keyopt_field_without_nonzero_key_options(self):
+        mapdl = _two_tet_mapdl()
+        assert "ansys_keyopt" not in mapdl.mesh.grid.field_data
+
+    def test_expand_etblock_lets_archive_read_mapdl_2026_r1_cdwrite(self, tmp_path):
+        path = shutil.copy(CDWRITE_26_1, tmp_path / "model.cdb")
+
+        _expand_etblock(path)
+
+        text = Path(path).read_text()
+        assert "ETBLOCK" not in text
+        assert "ET,1,186\nKEYOPT,1,2,1\nET,3,181\nKEYOPT,3,3,2\nKEYOPT,3,8,2\n" in text
+        archive = Archive(path, force_linear=False)
+        np.testing.assert_array_equal(archive.ekey, [[1, 186], [3, 181]])
+        assert archive.key_option == {1: [[2, 1]], 3: [[3, 2], [8, 2]]}
+        np.testing.assert_array_equal(archive.nnum, np.arange(1, 33))
+        np.testing.assert_array_equal(archive.enum, [1, 2, 3])
+
+    def test_expand_etblock_copies_the_rest_of_the_file_verbatim(self, tmp_path):
+        path = shutil.copy(CDWRITE_26_1, tmp_path / "model.cdb")
+        original = CDWRITE_26_1.read_bytes()
+        tail = original[original.index(b"\nTYPE,") + 1 :]
+
+        _expand_etblock(path)
+
+        assert Path(path).read_bytes().endswith(tail)
+
+    @pytest.mark.parametrize(
+        "text",
+        ["ET,1,185\nNBLOCK,6,SOLID,1,1\nETBLOCK,1,1\n", "ET,1,185\n"],
+        ids=["after-nblock", "absent"],
+    )
+    def test_expand_etblock_leaves_files_without_leading_etblock_unchanged(
+        self, tmp_path, text
+    ):
+        path = tmp_path / "model.cdb"
+        path.write_bytes(text.encode())
+
+        _expand_etblock(path)
+
+        assert path.read_bytes() == text.encode()
+
+    @pytest.mark.parametrize("boundary", [b"NBLOCK,6", b"EBLOCK,19"])
+    def test_expand_etblock_handles_multiple_header_blocks(self, tmp_path, boundary):
+        path = tmp_path / "model.cdb"
+        tail = boundary + b"\r\nETBLOCK,1,4\r\n"
+        path.write_bytes(
+            b"ETBLOCK,1,1\n(2i9,19a9)\n1 186 0 1\n-1\nTYPE,1\n"
+            b"etblock,1,3\n(2i9,19a9)\n3 181 0 0 2\n-1\n" + tail
+        )
+
+        _expand_etblock(path)
+
+        assert path.read_bytes() == (
+            b"ET,1,186\nKEYOPT,1,2,1\nTYPE,1\nET,3,181\nKEYOPT,3,3,2\n" + tail
+        )
