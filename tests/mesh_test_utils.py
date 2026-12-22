@@ -105,6 +105,7 @@ class _FakeMapdl(MapdlGrpc):
         self._geometry = None
         self._store_commands = False
         self.commands = []
+        self.array_queries = []
 
         self.model_nodes = nodes or {}
         self.model_elements = elements or {}
@@ -230,8 +231,12 @@ class _FakeMapdl(MapdlGrpc):
         assert item1.upper() == "COUNT"
         return float(len(self._entity_selection(entity.upper())))
 
+    def get_value(self, entity="", entnum="", item1="", **kwargs):
+        return self.get(entity=entity, entnum=entnum, item1=item1)
+
     def get_array(self, entity="", entnum="", item1="", **kwargs):
         self._reset_cache()
+        self.array_queries.append((entity.upper(), item1.upper()))
         ids = sorted(self._entity_selection(entity.upper())) or [0]
         return np.array(ids, float)
 
@@ -265,3 +270,13 @@ def _two_tet_mapdl(keyopts=None, components=None):
             nodes=list(range(first, first + 10)),
         )
     return _FakeMapdl(nodes, elements, {1: (187, keyopts or {})}, components)
+
+
+def _component_mapdl():
+    components = {"LEFT": ("NODE", [1, 2, 3]), "SECOND": ("ELEM", [2])}
+    mapdl = _two_tet_mapdl(components=components)
+    mapdl.cmsel("U", "LEFT")
+    mapdl.allsel()
+    mapdl.esel("S", "ELEM", "", 2)
+    mapdl.nsel("S", "NODE", "", 11)
+    return mapdl
