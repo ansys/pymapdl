@@ -162,6 +162,148 @@ Subselect a single result type and plot those stress results.
 >>> mapdl.post_processing.plot_nodal_{name}(smooth_shading=True)
 """
 
+_NODAL_COMPONENT_STRAIN_DOC = """{Kind} nodal component strain.
+
+Equivalent MAPDL commands:
+
+* ``*VGET, PARM, NODE, , {item}, X``
+* ``PRNSOL, {item}, COMP``
+
+Parameters
+----------
+component : str
+    Component to retrieve.  Must be ``'X'``, ``'Y'``, ``'Z'``,
+    ``'XY'``, ``'YZ'``, or ``'XZ'``.
+
+Returns
+-------
+numpy.ndarray
+    Numpy array containing the {kind} nodal component strain
+    for the specified ``component``.
+
+Examples
+--------
+{Kind} component strain in the X direction for the first result.
+
+>>> mapdl.post1()
+>>> mapdl.set(1, 1)
+>>> mapdl.post_processing.nodal_{kind}_component_strain('X')
+    array([0.60024621, 0.61625265, 0.65081825, ...,
+           0.        , 0.        , 0.        ])
+
+Corresponding nodes.
+
+>>> mapdl.mesh.nnum_all
+array([   1,    2,    3, ..., 7215, 7216, 7217], dtype=int32)
+"""
+
+_NODAL_PRINCIPAL_STRAIN_DOC = """{Kind} nodal principal strain.
+
+Equivalent MAPDL commands:
+
+* ``*VGET, PARM, NODE, , {item}, 1``
+* ``PRNSOL, {item}, PRIN``
+
+Parameters
+----------
+component : str
+    Component to retrieve.  Must be ``'1'``, ``'2'``, or
+    ``'3'``.
+
+Returns
+-------
+numpy.ndarray
+    Numpy array containing the {kind} nodal principal strain
+    for the specified ``component``.
+
+Examples
+--------
+Principal nodal strain in the S1 direction for the first result.
+
+>>> mapdl.post1()
+>>> mapdl.set(1, 1)
+>>> mapdl.post_processing.nodal_{kind}_principal_strain('1')
+    array([0.60024621, 0.61625265, 0.65081825, ...,
+           0.        , 0.        , 0.        ])
+
+Corresponding nodes.
+
+>>> mapdl.mesh.nnum_all
+array([   1,    2,    3, ..., 7215, 7216, 7217], dtype=int32)
+"""
+
+_NODAL_STRAIN_INTENSITY_DOC = """The {kind} nodal strain intensity of the current result.
+
+Equivalent MAPDL command:
+
+* ``PRNSOL, {item}, PRIN``
+
+Returns
+-------
+numpy.ndarray
+    Numpy array containing the {kind} nodal strain intensity
+    of the current result.
+
+Notes
+-----
+The nodal results are averaged across all selected elements.
+Not all nodes will contain valid results (e.g. midside nodes),
+and those nodes will report a zero value.
+
+Elements that are not selected will not contribute to the
+averaged nodal values, and if a node's attached elements are
+all unselected, the node will report a zero value.
+
+Examples
+--------
+{Kind} strain intensity for result 2.
+
+>>> mapdl.post1()
+>>> mapdl.set(1, 2)
+>>> mapdl.post_processing.nodal_{kind}_strain_intensity()
+array([15488.84357602, 16434.95432337, 15683.2334295 , ...,
+           0.        ,     0.        ,     0.        ])
+"""
+
+_NODAL_EQV_STRAIN_DOC = """The {kind} nodal equivalent strain of the current result.
+
+Equivalent MAPDL command:
+
+* ``PRNSOL, {item}, PRIN``
+
+Returns
+-------
+numpy.ndarray
+    Numpy array containing the {kind} nodal equivalent strain
+    of the current result.
+
+Notes
+-----
+The nodal results are averaged across all selected elements.
+Not all nodes will contain valid results (e.g. midside nodes),
+and those nodes will report a zero value.
+
+Elements that are not selected will not contribute to the
+averaged nodal values, and if a node's attached elements are
+all unselected, the node will report a zero value.
+
+Examples
+--------
+{Kind} equivalent strain for the current result.
+
+>>> mapdl.post_processing.nodal_{kind}_eqv_strain()
+array([15488.84357602, 16434.95432337, 15683.2334295 , ...,
+           0.        ,     0.        ,     0.        ])
+
+Strain from result 2.
+
+>>> mapdl.post1()
+>>> mapdl.set(1, 2)
+>>> mapdl.post_processing.nodal_{kind}_eqv_strain()
+array([15488.84357602, 16434.95432337, 15683.2334295 , ...,
+           0.        ,     0.        ,     0.        ])
+"""
+
 
 def _doc(template: str, **fields: str) -> Callable[[Callable], Callable]:
     """Set the docstring of a result method from a shared template."""
@@ -2411,41 +2553,8 @@ class PostProcessing:
             scalars, show_node_numbering=show_node_numbering, **kwargs
         )
 
+    @_doc(_NODAL_COMPONENT_STRAIN_DOC, kind="elastic", Kind="Elastic", item="EPEL")
     def nodal_elastic_component_strain(self, component) -> np.ndarray:
-        """Elastic nodal component strain.
-
-        Equivalent MAPDL commands:
-
-        * ``*VGET, PARM, NODE, , EPEL, X``
-        * ``PRNSOL, EPEL, COMP``
-
-        Parameters
-        ----------
-        component : str
-            Component to retrieve.  Must be ``'X'``, ``'Y'``, ``'Z'``,
-            ``'XY'``, ``'YZ'``, or ``'XZ'``.
-
-        Returns
-        -------
-        numpy.ndarray
-            Numpy array containing the elastic nodal component strain
-            for the specified ``component``.
-
-        Examples
-        --------
-        Elastic component strain in the X direction for the first result.
-
-        >>> mapdl.post1()
-        >>> mapdl.set(1, 1)
-        >>> mapdl.post_processing.nodal_elastic_component_strain('X')
-            array([0.60024621, 0.61625265, 0.65081825, ...,
-                   0.        , 0.        , 0.        ])
-
-        Corresponding nodes.
-
-        >>> mapdl.mesh.nnum_all
-        array([   1,    2,    3, ..., 7215, 7216, 7217], dtype=int32)
-        """
         component = check_comp(component, COMPONENT_STRESS_TYPE)
         return self.nodal_values("EPEL", component)
 
@@ -2505,41 +2614,8 @@ class PostProcessing:
             disp, show_node_numbering=show_node_numbering, **kwargs
         )
 
+    @_doc(_NODAL_PRINCIPAL_STRAIN_DOC, kind="elastic", Kind="Elastic", item="EPEL")
     def nodal_elastic_principal_strain(self, component) -> np.ndarray:
-        """Elastic nodal principal strain.
-
-        Equivalent MAPDL commands:
-
-        * ``*VGET, PARM, NODE, , EPEL, 1``
-        * ``PRNSOL, EPEL, PRIN``
-
-        Parameters
-        ----------
-        component : str
-            Component to retrieve.  Must be ``'1'``, ``'2'``, or
-            ``'3'``.
-
-        Returns
-        -------
-        numpy.ndarray
-            Numpy array containing the elastic nodal principal strain
-            for the specified ``component``.
-
-        Examples
-        --------
-        Principal nodal strain in the S1 direction for the first result.
-
-        >>> mapdl.post1()
-        >>> mapdl.set(1, 1)
-        >>> mapdl.post_processing.nodal_elastic_principal_strain('1')
-            array([0.60024621, 0.61625265, 0.65081825, ...,
-                   0.        , 0.        , 0.        ])
-
-        Corresponding nodes.
-
-        >>> mapdl.mesh.nnum_all
-        array([   1,    2,    3, ..., 7215, 7216, 7217], dtype=int32)
-        """
         if isinstance(component, int):
             component = str(component)
         component = check_comp(component, PRINCIPAL_TYPE)
@@ -2601,39 +2677,8 @@ class PostProcessing:
             disp, show_node_numbering=show_node_numbering, **kwargs
         )
 
+    @_doc(_NODAL_STRAIN_INTENSITY_DOC, kind="elastic", Kind="Elastic", item="EPEL")
     def nodal_elastic_strain_intensity(self) -> np.ndarray:
-        """The elastic nodal strain intensity of the current result.
-
-        Equivalent MAPDL command:
-
-        * ``PRNSOL, EPEL, PRIN``
-
-        Returns
-        -------
-        numpy.ndarray
-            Numpy array containing the elastic nodal strain intensity
-            of the current result.
-
-        Notes
-        -----
-        The nodal results are averaged across all selected elements.
-        Not all nodes will contain valid results (e.g. midside nodes),
-        and those nodes will report a zero value.
-
-        Elements that are not selected will not contribute to the
-        averaged nodal values, and if a node's attached elements are
-        all unselected, the node will report a zero value.
-
-        Examples
-        --------
-        Elastic strain intensity for result 2.
-
-        >>> mapdl.post1()
-        >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.nodal_elastic_strain_intensity()
-        array([15488.84357602, 16434.95432337, 15683.2334295 , ...,
-                   0.        ,     0.        ,     0.        ])
-        """
         return self.nodal_values("EPEL", "INT")
 
     def plot_nodal_elastic_strain_intensity(self, show_node_numbering=False, **kwargs):
@@ -2695,45 +2740,8 @@ class PostProcessing:
             scalars, show_node_numbering=show_node_numbering, **kwargs
         )
 
+    @_doc(_NODAL_EQV_STRAIN_DOC, kind="elastic", Kind="Elastic", item="EPEL")
     def nodal_elastic_eqv_strain(self) -> np.ndarray:
-        """The elastic nodal equivalent strain of the current result.
-
-        Equivalent MAPDL command:
-
-        * ``PRNSOL, EPEL, PRIN``
-
-        Returns
-        -------
-        numpy.ndarray
-            Numpy array containing the elastic nodal equivalent strain
-            of the current result.
-
-        Notes
-        -----
-        The nodal results are averaged across all selected elements.
-        Not all nodes will contain valid results (e.g. midside nodes),
-        and those nodes will report a zero value.
-
-        Elements that are not selected will not contribute to the
-        averaged nodal values, and if a node's attached elements are
-        all unselected, the node will report a zero value.
-
-        Examples
-        --------
-        Elastic equivalent strain for the current result.
-
-        >>> mapdl.post_processing.nodal_elastic_eqv_strain()
-        array([15488.84357602, 16434.95432337, 15683.2334295 , ...,
-                   0.        ,     0.        ,     0.        ])
-
-        Strain from result 2.
-
-        >>> mapdl.post1()
-        >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.nodal_elastic_eqv_strain()
-        array([15488.84357602, 16434.95432337, 15683.2334295 , ...,
-                   0.        ,     0.        ,     0.        ])
-        """
         return self.nodal_values("EPEL", "EQV")
 
     def plot_nodal_elastic_eqv_strain(self, show_node_numbering=False, **kwargs):
