@@ -484,9 +484,7 @@ def test_protect_grpc_does_not_pass_retry_options_to_wrapped_function():
             raise _FakeRpcError(grpc.StatusCode.UNAVAILABLE, "transient")
         return value
 
-    out = flaky(
-        mock_mapdl, "ok", n_attempts=1, initial_backoff=0, multiplier_backoff=1
-    )
+    out = flaky(mock_mapdl, "ok", n_attempts=1, initial_backoff=0, multiplier_backoff=1)
 
     assert out == "ok"
     assert attempts == ["ok", "ok"]
