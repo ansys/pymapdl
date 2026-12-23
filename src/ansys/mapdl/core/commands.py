@@ -662,7 +662,7 @@ class CommandListingOutput(CommandOutput):
 
     @staticmethod
     def _is_empty_line(line: str) -> bool:
-        return bool(line.split())
+        return not line.split()
 
     def _format(self) -> str:
         """Perform some formatting (replacing mainly) in the raw text."""
