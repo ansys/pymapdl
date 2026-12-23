@@ -903,7 +903,7 @@ class MapdlPool:
                 "Use the 'add()' method to add existing MAPDL instances instead."
             )
 
-        LOG.debug("Increasing pool size by {n} instances")
+        LOG.debug(f"Increasing pool size by {n} instances")
 
         # Determine starting index for new instances
         current_count = self._n_instances
