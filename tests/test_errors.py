@@ -467,6 +467,37 @@ def test_protect_grpc_translates_resource_exhausted_error(details, expected_limi
     assert len(attempts) == 1
 
 
+@pytest.mark.parametrize("method", ["_send_command", "_send_command_stream"])
+def test_protect_grpc_does_not_resend_a_command(method):
+    """A command whose reply is lost is sent once, so MAPDL cannot run it twice."""
+    mock_mapdl = MagicMock(spec=MapdlGrpc)
+    mock_mapdl._log = MagicMock()
+    mock_mapdl._exited = False
+    mock_mapdl.exited = False
+    mock_mapdl.is_alive = True
+    mock_mapdl._path = "/tmp"
+    mock_mapdl.ip = "127.0.0.1"
+    mock_mapdl.port = 50052
+    mock_mapdl._stub = MagicMock()
+    mock_mapdl._get_time_step_stream.return_value = 0
+    lost_reply = _FakeRpcError(grpc.StatusCode.UNAVAILABLE, "reply lost")
+    mock_mapdl._stub.SendCommand.future.return_value.result.side_effect = lost_reply
+    mock_mapdl._stub.SendCommandS.side_effect = lost_reply
+
+    with (
+        patch("ansys.mapdl.core.errors.sleep"),
+        pytest.raises(MapdlRuntimeError, match="reply lost"),
+    ):
+        getattr(MapdlGrpc, method)(mock_mapdl, "N,,1,0,0")
+
+    sent = (
+        mock_mapdl._stub.SendCommand.future.call_count
+        + mock_mapdl._stub.SendCommandS.call_count
+    )
+    assert sent == 1
+    assert mock_mapdl._exited is False
+
+
 # The error that Ansys Student writes to 'file.err' before aborting when a mesh
 # exceeds its node limit. PyMAPDL only sees the gRPC connection closing.
 NODE_LIMIT_ERROR = (
