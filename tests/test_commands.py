@@ -255,6 +255,18 @@ def test_boundary_conditions_listing_output_numeric_formats():
     ]
 
 
+def test_listing_output_format_splits_glued_negatives_only():
+    output = CommandListingOutput("1.2e-3 5-3 1.2E-3 1.0-2.0 1.-2.")
+
+    assert output._format() == "1.2e-3 5 -3 1.2E-3 1.0 -2.0 1. -2."
+
+
+def test_listing_output_get_columns_keeps_hyphenated_names():
+    output = CommandListingOutput("\n NODE  X-COORD  Y-COORD\n    1  1.0  -2.0\n")
+
+    assert output.get_columns() == ["NODE", "X-COORD", "Y-COORD"]
+
+
 @pytest.mark.timeout(10)
 def test_boundary_conditions_listing_output_long_invalid_number():
     output = BoundaryConditionsListingOutput("1 UX " + "9" * 100_000 + "!\n2 TEMP 1.0")
