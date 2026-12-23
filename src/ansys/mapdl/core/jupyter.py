@@ -44,7 +44,7 @@ def check_manager() -> None:
     try:
         # response = manager.ping()
         manager.ping()
-    except:
+    except Exception:
         raise RuntimeError("Unable to connect to scheduler")
 
 

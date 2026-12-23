@@ -343,10 +343,10 @@ class MapdlConsole(MapdlBase):
         if self._process is not None:
             try:
                 self.exit()
-            except:
+            except Exception:
                 try:
                     os.kill(self._process.pid, 9)
-                except:
+                except OSError:
                     self._log.warning("Unable to kill process %d", self._process.pid)
                 self._log.debug("Killed process %d", self._process.pid)
 
