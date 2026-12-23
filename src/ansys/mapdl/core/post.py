@@ -22,6 +22,7 @@
 
 """Post-processing module using MAPDL interface"""
 
+from collections.abc import Callable
 import weakref
 
 from ansys.mapdl.core.errors import MapdlRuntimeError
@@ -78,6 +79,101 @@ def check_comp(component, allowed):
             + "Allowed items:\n%s" % str(allowed)
         )
     return component
+
+
+_NODAL_SCALAR_DOC = """The nodal {name} of the current result.
+
+Equivalent MAPDL command:
+
+* ``PRNSOL, {item}``
+
+Returns
+-------
+numpy.ndarray
+    Numpy array containing the nodal {name} of the current
+    result.
+
+Notes
+-----
+The nodal results are averaged across all selected elements.
+Not all nodes will contain valid results (e.g. midside nodes),
+and those nodes will report a zero value.
+
+Elements that are not selected will not contribute to the
+averaged nodal values, and if a node's attached elements are
+all unselected, the node will report a zero value.
+
+Examples
+--------
+Return the {name} of the current result.
+
+>>> mapdl.post_processing.nodal_{name}()
+array([0., 0., 0., ..., 0., 0., 0.])
+"""
+
+_PLOT_NODAL_SCALAR_DOC = """Plot nodal {name} of the current result.
+
+Parameters
+----------
+show_node_numbering : bool, optional
+    Plot the node numbers of surface nodes.
+
+**kwargs : dict, optional
+    Keyword arguments passed to :class:`MapdlPlotter
+    <ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`.
+
+Returns
+-------
+pyvista.plotting.renderer.CameraPosition
+    Camera position from plotter.  Can be reused as an input
+    parameter to use the same camera position for future
+    plots.
+    Only returned when ``return_cpos`` is ``True``.
+
+pyvista.Plotter
+    PyVista Plotter. In this case, the plotter is not shown yet, so
+    you can still edit it using PyVista Plotter methods.
+    Only when ``return_plotter`` kwarg is ``True``.
+
+Notes
+-----
+If ``graphics_backend=GraphicsBackend.PYVISTA`` (default), this function uses
+:class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`
+You can pass key arguments to
+:class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>` using
+``kwargs`` argument. For example, ``show_axes`` , ``background``, etc.
+
+Examples
+--------
+Plot the nodal {name} for the second result.
+
+>>> mapdl.post1()
+>>> mapdl.set(1, 2)
+>>> mapdl.post_processing.plot_nodal_{name}()
+
+Plot off screen and save a screenshot.
+
+>>> mapdl.post_processing.plot_nodal_{name}(off_screen=True,
+...{align}savefig='temp_1_2.png')
+
+Subselect a single result type and plot those stress results.
+
+>>> mapdl.esel('S', 'TYPE', vmin=1)
+>>> mapdl.post_processing.plot_nodal_{name}(smooth_shading=True)
+"""
+
+
+def _doc(template: str, **fields: str) -> Callable[[Callable], Callable]:
+    """Set the docstring of a result method from a shared template."""
+
+    def decorator(func: Callable) -> Callable:
+        if "{align}" in template:
+            # Continuation line of the savefig example aligns with the opening parenthesis.
+            fields["align"] = " " * len(f" mapdl.post_processing.{func.__name__}(")
+        func.__doc__ = template.format(**fields)
+        return func
+
+    return decorator
 
 
 class PostProcessing:
@@ -907,89 +1003,12 @@ class PostProcessing:
         """Element degree of freedom result"""
         return self._mapdl.get_array("ELEM", item1=item, it1num=it1num)
 
+    @_doc(_NODAL_SCALAR_DOC, name="temperature", item="TEMP")
     def nodal_temperature(self) -> np.ndarray:
-        """The nodal temperature of the current result.
-
-        Equivalent MAPDL command:
-
-        * ``PRNSOL, TEMP``
-
-        Returns
-        -------
-        numpy.ndarray
-            Numpy array containing the nodal temperature of the current
-            result.
-
-        Notes
-        -----
-        The nodal results are averaged across all selected elements.
-        Not all nodes will contain valid results (e.g. midside nodes),
-        and those nodes will report a zero value.
-
-        Elements that are not selected will not contribute to the
-        averaged nodal values, and if a node's attached elements are
-        all unselected, the node will report a zero value.
-
-        Examples
-        --------
-        Return the temperature of the current result.
-
-        >>> mapdl.post_processing.nodal_temperature()
-        array([0., 0., 0., ..., 0., 0., 0.])
-        """
         return self.nodal_values("TEMP")
 
+    @_doc(_PLOT_NODAL_SCALAR_DOC, name="temperature")
     def plot_nodal_temperature(self, show_node_numbering=False, **kwargs):
-        """Plot nodal temperature of the current result.
-
-        Parameters
-        ----------
-        show_node_numbering : bool, optional
-            Plot the node numbers of surface nodes.
-
-        **kwargs : dict, optional
-            Keyword arguments passed to :class:`MapdlPlotter
-            <ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`.
-
-        Returns
-        -------
-        pyvista.plotting.renderer.CameraPosition
-            Camera position from plotter.  Can be reused as an input
-            parameter to use the same camera position for future
-            plots.
-            Only returned when ``return_cpos`` is ``True``.
-
-        pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is not shown yet, so
-            you can still edit it using PyVista Plotter methods.
-            Only when ``return_plotter`` kwarg is ``True``.
-
-        Notes
-        -----
-        If ``graphics_backend=GraphicsBackend.PYVISTA`` (default), this function uses
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`
-        You can pass key arguments to
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>` using
-        ``kwargs`` argument. For example, ``show_axes`` , ``background``, etc.
-
-        Examples
-        --------
-        Plot the nodal temperature for the second result.
-
-        >>> mapdl.post1()
-        >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.plot_nodal_temperature()
-
-        Plot off screen and save a screenshot.
-
-        >>> mapdl.post_processing.plot_nodal_temperature(off_screen=True,
-        ...                                              savefig='temp_1_2.png')
-
-        Subselect a single result type and plot those stress results.
-
-        >>> mapdl.esel('S', 'TYPE', vmin=1)
-        >>> mapdl.post_processing.plot_nodal_temperature(smooth_shading=True)
-        """
         kwargs.setdefault("scalar_bar_args", {"title": "Nodal\nTemperature"})
         return self._plot_point_scalars(
             self.nodal_temperature(),
@@ -1603,89 +1622,12 @@ class PostProcessing:
             scalars, show_elem_numbering=show_elem_numbering, **kwargs
         )
 
+    @_doc(_NODAL_SCALAR_DOC, name="pressure", item="PRES")
     def nodal_pressure(self) -> np.ndarray:
-        """The nodal pressure of the current result.
-
-        Equivalent MAPDL command:
-
-        * ``PRNSOL, PRES``
-
-        Returns
-        -------
-        numpy.ndarray
-            Numpy array containing the nodal pressure of the current
-            result.
-
-        Notes
-        -----
-        The nodal results are averaged across all selected elements.
-        Not all nodes will contain valid results (e.g. midside nodes),
-        and those nodes will report a zero value.
-
-        Elements that are not selected will not contribute to the
-        averaged nodal values, and if a node's attached elements are
-        all unselected, the node will report a zero value.
-
-        Examples
-        --------
-        Return the pressure of the current result.
-
-        >>> mapdl.post_processing.nodal_pressure()
-        array([0., 0., 0., ..., 0., 0., 0.])
-        """
         return self.nodal_values("PRES")
 
+    @_doc(_PLOT_NODAL_SCALAR_DOC, name="pressure")
     def plot_nodal_pressure(self, show_node_numbering=False, **kwargs):
-        """Plot nodal pressure of the current result.
-
-        Parameters
-        ----------
-        show_node_numbering : bool, optional
-            Plot the node numbers of surface nodes.
-
-        **kwargs : dict, optional
-            Keyword arguments passed to :class:`MapdlPlotter
-            <ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`.
-
-        Returns
-        -------
-        pyvista.plotting.renderer.CameraPosition
-            Camera position from plotter.  Can be reused as an input
-            parameter to use the same camera position for future
-            plots.
-            Only returned when ``return_cpos`` is ``True``.
-
-        pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is not shown yet, so
-            you can still edit it using PyVista Plotter methods.
-            Only when ``return_plotter`` kwarg is ``True``.
-
-        Notes
-        -----
-        If ``graphics_backend=GraphicsBackend.PYVISTA`` (default), this function uses
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`
-        You can pass key arguments to
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>` using
-        ``kwargs`` argument. For example, ``show_axes`` , ``background``, etc.
-
-        Examples
-        --------
-        Plot the nodal pressure for the second result.
-
-        >>> mapdl.post1()
-        >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.plot_nodal_pressure()
-
-        Plot off screen and save a screenshot.
-
-        >>> mapdl.post_processing.plot_nodal_pressure(off_screen=True,
-        ...                                           savefig='temp_1_2.png')
-
-        Subselect a single result type and plot those stress results.
-
-        >>> mapdl.esel('S', 'TYPE', vmin=1)
-        >>> mapdl.post_processing.plot_nodal_pressure(smooth_shading=True)
-        """
         kwargs.setdefault("scalar_bar_args", {"title": "Nodal\nPressure"})
         return self._plot_point_scalars(
             self.nodal_pressure(),
@@ -1693,89 +1635,12 @@ class PostProcessing:
             **kwargs,
         )
 
+    @_doc(_NODAL_SCALAR_DOC, name="voltage", item="VOLT")
     def nodal_voltage(self) -> np.ndarray:
-        """The nodal voltage of the current result.
-
-        Equivalent MAPDL command:
-
-        * ``PRNSOL, VOLT``
-
-        Returns
-        -------
-        numpy.ndarray
-            Numpy array containing the nodal voltage of the current
-            result.
-
-        Notes
-        -----
-        The nodal results are averaged across all selected elements.
-        Not all nodes will contain valid results (e.g. midside nodes),
-        and those nodes will report a zero value.
-
-        Elements that are not selected will not contribute to the
-        averaged nodal values, and if a node's attached elements are
-        all unselected, the node will report a zero value.
-
-        Examples
-        --------
-        Return the voltage of the current result.
-
-        >>> mapdl.post_processing.nodal_voltage()
-        array([0., 0., 0., ..., 0., 0., 0.])
-        """
         return self.nodal_values("VOLT")
 
+    @_doc(_PLOT_NODAL_SCALAR_DOC, name="voltage")
     def plot_nodal_voltage(self, show_node_numbering=False, **kwargs):
-        """Plot nodal voltage of the current result.
-
-        Parameters
-        ----------
-        show_node_numbering : bool, optional
-            Plot the node numbers of surface nodes.
-
-        **kwargs : dict, optional
-            Keyword arguments passed to :class:`MapdlPlotter
-            <ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`.
-
-        Returns
-        -------
-        pyvista.plotting.renderer.CameraPosition
-            Camera position from plotter.  Can be reused as an input
-            parameter to use the same camera position for future
-            plots.
-            Only returned when ``return_cpos`` is ``True``.
-
-        pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is not shown yet, so
-            you can still edit it using PyVista Plotter methods.
-            Only when ``return_plotter`` kwarg is ``True``.
-
-        Notes
-        -----
-        If ``graphics_backend=GraphicsBackend.PYVISTA`` (default), this function uses
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`
-        You can pass key arguments to
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>` using
-        ``kwargs`` argument. For example, ``show_axes`` , ``background``, etc.
-
-        Examples
-        --------
-        Plot the nodal voltage for the second result.
-
-        >>> mapdl.post1()
-        >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.plot_nodal_voltage()
-
-        Plot off screen and save a screenshot.
-
-        >>> mapdl.post_processing.plot_nodal_voltage(off_screen=True,
-        ...                                          savefig='temp_1_2.png')
-
-        Subselect a single result type and plot those stress results.
-
-        >>> mapdl.esel('S', 'TYPE', vmin=1)
-        >>> mapdl.post_processing.plot_nodal_voltage(smooth_shading=True)
-        """
         kwargs.setdefault("scalar_bar_args", {"title": "Nodal\nVoltage"})
         return self._plot_point_scalars(
             self.nodal_voltage(),
