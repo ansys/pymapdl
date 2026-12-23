@@ -362,6 +362,33 @@ class TestAutoPortSelection:
             assert config.port != 50052
             assert config.port > 50052
 
+    def test_parallel_default_launches_get_distinct_ports(self):
+        """Two configs resolved before either MAPDL binds must not share a port."""
+        from ansys.mapdl.core.launcher.models import PortStatus
+
+        free = lambda port, host="127.0.0.1": PortStatus(
+            port=port, available=True, used_by_mapdl=False
+        )
+        with (
+            patch.dict(os.environ, {"PYMAPDL_PORT": ""}),
+            patch(
+                "ansys.mapdl.core.launcher.config.resolve_start_instance",
+                return_value=True,
+            ),
+            patch(
+                "ansys.mapdl.core.launcher.config.resolve_exec_file",
+                return_value="/fake/mapdl",
+            ),
+            patch("ansys.mapdl.core.launcher.config.resolve_version", return_value=252),
+            patch(
+                "ansys.mapdl.core.launcher.network.check_port_status", side_effect=free
+            ),
+        ):
+            first = resolve_launch_config(port=None, start_instance=True)
+            second = resolve_launch_config(port=None, start_instance=True)
+
+        assert (first.port, second.port) == (50052, 50053)
+
     def test_does_not_auto_select_when_port_is_explicit(self):
         """When a port is explicitly provided, it is used as-is (no auto-selection)."""
         with (
