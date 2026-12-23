@@ -2810,6 +2810,22 @@ def test_get_array_returns_lazy_array(mapdl, cleared):
     assert parameter_name not in mapdl.parameters
 
 
+@requires("grpc")
+def test_dropped_lazy_array_releases_parameter(mapdl, cleared):
+    mapdl.prep7()
+    mapdl.n(1, 0, 0, 0)
+
+    node_numbers = mapdl.get_array("NODE", item1="NLIST")
+    parameter_name = node_numbers._parameter_name
+
+    del node_numbers
+    gc.collect()
+
+    assert parameter_name not in mapdl._lazy_array_parameters
+    with mapdl.parameters.full_parameters_output:
+        assert parameter_name not in mapdl.parameters
+
+
 def test_get_etable_with_explicit_label():
     mapdl = object.__new__(_MapdlExtended)
     values = np.array([1.0, 2.0])
