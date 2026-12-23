@@ -24,6 +24,8 @@
 
 import io
 import os
+import subprocess  # nosec B404
+import sys
 import time
 import types
 from unittest.mock import patch
@@ -284,6 +286,9 @@ def test_license_wait(tmpdir):
         def __init__(self, output: str):
             self.stdout = io.BytesIO(output.encode())
 
+        def communicate(self, timeout=None):
+            return self.stdout.read(), None
+
     with (
         patch.object(
             licensing,
@@ -325,6 +330,39 @@ def test_license_wait(tmpdir):
 
     assert license_checker.check()
     mock_popen.assert_called()
+
+
+@pytest.mark.timeout(10)
+def test__checkout_license_hanging_process_times_out(tmpdir):
+    fake_util_path = tmpdir.join("ansysli_util")
+    fake_util_path.write("")
+    real_popen = subprocess.Popen
+    started = []
+
+    def hanging_popen(args, **kwargs):
+        process = real_popen(
+            [sys.executable, "-c", "import time; time.sleep(30)"], **kwargs
+        )
+        started.append(process)
+        return process
+
+    license_checker = licensing.LicenseChecker(timeout=1)
+    try:
+        with (
+            patch.object(
+                licensing,
+                "get_ansys_license_utility_path",
+                return_value=str(fake_util_path),
+            ),
+            patch.object(licensing.subprocess, "Popen", side_effect=hanging_popen),
+            pytest.raises(TimeoutError),
+        ):
+            license_checker._checkout_license("meba")
+        assert started[0].poll() is not None
+    finally:
+        for process in started:
+            process.kill()
+            process.wait()
 
 
 def test_license_check():
