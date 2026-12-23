@@ -3531,16 +3531,10 @@ def test_timeout_when_exiting(mapdl, is_exited):
 
             assert mock_handle.call_count == 1
 
-            if is_exited:
-                # Checking no trying to reconnect
-                assert mock_connect.call_count == 0
-                assert mock_cmdrequest.call_count == 1
-                assert mock_is_alive.call_count == 1
-
-            else:
-                assert mock_connect.call_count == errors.N_ATTEMPTS
-                assert mock_cmdrequest.call_count == errors.N_ATTEMPTS + 1
-                assert mock_is_alive.call_count == errors.N_ATTEMPTS + 1
+            # A command is sent once and never replayed, so no reconnect either way.
+            assert mock_connect.call_count == 0
+            assert mock_cmdrequest.call_count == 1
+            assert mock_is_alive.call_count == 1
 
     finally:
         mapdl._exited = False
