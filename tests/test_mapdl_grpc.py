@@ -128,6 +128,15 @@ def test_remote_release_warns_when_exit_fails():
     assert client._exited is True
 
 
+def test_distributed_result_file_does_not_swallow_keyboard_interrupt():
+    client = _make_mock_mapdl()
+    client._distributed = True
+    client.inquire.side_effect = KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        MapdlGrpc._distributed_result_file.fget(client)
+
+
 def test_get_float(mapdl):
     response = pb_types.GetResponse(type=1, dval=123.456)
 
