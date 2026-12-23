@@ -286,6 +286,9 @@ def test_license_wait(tmpdir):
         def __init__(self, output: str):
             self.stdout = io.BytesIO(output.encode())
 
+        def communicate(self, timeout=None):
+            return self.stdout.read(), None
+
     with (
         patch.object(
             licensing,
