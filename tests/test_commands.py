@@ -25,6 +25,7 @@ import logging
 import types
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import pytest
 
 from ansys.mapdl.core.commands import (
@@ -41,7 +42,6 @@ from ansys.mapdl.core.examples.verif_files import vmfiles
 from ansys.mapdl.core.mapdl_extended import _MapdlExtended
 from ansys.mapdl.core.mapdl_grpc import MapdlGrpc
 from conftest import NullContext, TestClass, has_dependency, requires
-import numpy as np
 
 if has_dependency("pandas"):
     import pandas as pd
