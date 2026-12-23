@@ -561,6 +561,19 @@ def test_bc_nodes_plot_skips_empty_label():
     pl.scene.close()
 
 
+def test_bc_nodes_plot_all_labels_empty():
+    mapdl = MagicMock()
+    mapdl.mesh.nodes = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+    mapdl.mesh.nnum = np.array([1, 2])
+    mapdl.get_nodal_loads.return_value = np.empty((0, 3))
+
+    pl = MapdlPlotter()
+    pl.bc_nodes_plot(mapdl, ["FX", "FY"], plot_bc_labels=True, plot_bc_legend=True)
+
+    assert pl.scene.legend is None
+    pl.scene.close()
+
+
 def test_bc_glyph(mapdl, boundary_conditions_example):
     mapdl.nplot(plot_bc=True, bc_glyph_size=19)
     with pytest.raises(ValueError):
