@@ -207,12 +207,12 @@ src_paths = ["doc", "src", "tests"]
 [tool.coverage.run]
 omit = [
   # ignore legacy interfaces
-  "ansys/mapdl/core/jupyter.py",
-  "ansys/mapdl/core/mapdl_console.py",
+  "*/ansys/mapdl/core/jupyter.py",
+  "*/ansys/mapdl/core/mapdl_console.py",
   # ignore non exposed interfaces
-  "ansys/mapdl/core/mapdl_inprocess.py",
+  "*/ansys/mapdl/core/mapdl_inprocess.py",
 ]
-source = ["ansys/pymapdl"]
+source = ["ansys.mapdl.core"]
 
 [tool.coverage.report]
 show_missing = true
