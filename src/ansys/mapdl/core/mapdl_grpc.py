@@ -1554,27 +1554,28 @@ class MapdlGrpc(
 
         # run the stored commands
         # already checked by run() and input_strings() when stored
-        out = self._stream_input(
-            tmp_filename,
-            write_to_log=False,
-            verbose=False,
-            chunk_size=DEFAULT_CHUNKSIZE,
-            progress_bar=False,
-            progress_label=progress_label,
-        )
-        # skip the first line as it simply states that it's reading an input file
-        self._response = out[out.find("LINE=       0") + 13 :]
-        response_ = "\n".join(self._response.splitlines()[:20])
-        self._log.info(response_)
-
-        if not self._ignore_errors:
-            self._raise_errors(self._response)
-
-        # try/except here because MAPDL might have not closed the temp file
         try:
-            os.remove(tmp_filename)
-        except:
-            self._log.warning("Unable to remove temporary file %s", tmp_filename)
+            out = self._stream_input(
+                tmp_filename,
+                write_to_log=False,
+                verbose=False,
+                chunk_size=DEFAULT_CHUNKSIZE,
+                progress_bar=False,
+                progress_label=progress_label,
+            )
+            # skip the first line as it simply states that it's reading an input file
+            self._response = out[out.find("LINE=       0") + 13 :]
+            response_ = "\n".join(self._response.splitlines()[:20])
+            self._log.info(response_)
+
+            if not self._ignore_errors:
+                self._raise_errors(self._response)
+        finally:
+            # try/except here because MAPDL might have not closed the temp file
+            try:
+                os.remove(tmp_filename)
+            except:
+                self._log.warning("Unable to remove temporary file %s", tmp_filename)
 
     @protect_grpc
     def _get(  # numpydoc ignore=RT01
