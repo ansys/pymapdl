@@ -320,6 +320,20 @@ def test_string_with_literal():
     assert len(output.split()) == 2
 
 
+@pytest.mark.parametrize(
+    "line,expected", [("", True), ("   ", True), (" NODE UX", False)]
+)
+def test_is_empty_line(line, expected):
+    assert CommandListingOutput._is_empty_line(line) is expected
+
+
+def test_data_group_indexes_end_at_blank_line():
+    obj = CommandListingOutput(
+        "header\n\n NODE UX\n 1 2.0\n 2 3.0\n\n NODE UY\n 1 4.0\n"
+    )
+    assert obj._get_data_group_indexes(obj._get_body()) == [(2, 5), (6, 8)]
+
+
 @requires("pandas")
 @pytest.mark.parametrize("output,last_element", [(set_list_0, 9), (set_list_1, 15)])
 def test_magicwords(output, last_element):
