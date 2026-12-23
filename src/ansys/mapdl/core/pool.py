@@ -236,6 +236,7 @@ class MapdlPool:
         self._spawning_i: int = 0
         self._exiting_i: int = 0
         self._spawn_threads: set[threading.Thread] = set()
+        self._claim_lock = threading.Lock()
         self._override = override
 
         # Getting IP from env var
@@ -597,8 +598,7 @@ class MapdlPool:
             threads = []
             for args in iterable:
                 # grab the next available instance of mapdl
-                instance = self.next_available()
-                instance.locked = True
+                instance = self._claim_next_available()
                 threads.append(
                     func_wrapper(
                         instance, func, timeout, args, thread_name="Map_Thread"
@@ -609,7 +609,7 @@ class MapdlPool:
                 # start closing any instances that are not in execution
                 while not all(v is None for v in self._instances):
                     # grab the next available instance of mapdl and close it
-                    instance, i = self.next_available(return_index=True)
+                    instance, i = self._claim_next_available(return_index=True)
                     self._instances[i] = None
 
                     try:
@@ -724,15 +724,11 @@ class MapdlPool:
             self._return_index = return_index
 
         def __enter__(self):
+            mapdl, i = self._parent()._claim_next_available(return_index=True)
             if self._return_index:
-                mapdl, i = self._parent().next_available(return_index=True)
                 self._index = i
 
-            else:
-                mapdl = self._parent().next_available(return_index=False)
-
             self._instance = mapdl
-            mapdl.locked = True
             mapdl._busy = True
 
             if self._return_index:
@@ -804,6 +800,15 @@ class MapdlPool:
             return self.next(return_index)
         else:
             return self._next_available(return_index, timeout=timeout)
+
+    def _claim_next_available(self, return_index: bool = False):
+        # Check and set ``locked`` under one lock so two threads never take the same instance.
+        while True:
+            instance, i = self._next_available(return_index=True)
+            with self._claim_lock:
+                if not instance.locked:
+                    instance.locked = True
+                    return (instance, i) if return_index else instance
 
     def _next_available(
         self, return_index: bool = False, timeout: Optional[float] = None

@@ -22,6 +22,7 @@
 
 import os
 from pathlib import Path
+import sys
 import threading
 import time
 from unittest.mock import MagicMock, patch
@@ -355,6 +356,46 @@ class TestMapdlPool:
         with pytest.raises(TimeoutError):
             fake_pool.next_available(timeout=0.3)
         assert time.time() - start < 3
+
+    @pytest.mark.parametrize("mode", ["two_maps", "map_and_next"])
+    def test_concurrent_takers_never_share_an_instance(self, fake_pool, mode):
+        pool = fake_pool
+        runs, tasks = 100, 20
+        guard = threading.Lock()
+        holders = {}
+        overlaps = [0]
+
+        def use(mapdl, x=None):
+            with guard:
+                holders[id(mapdl)] = holders.get(id(mapdl), 0) + 1
+                if holders[id(mapdl)] > 1:
+                    overlaps[0] += 1
+            time.sleep(0.0005)
+            with guard:
+                holders[id(mapdl)] -= 1
+            return x
+
+        def one_map():
+            pool.map(use, range(tasks), progress_bar=False, wait=True)
+
+        def next_loop():
+            for _ in range(tasks):
+                with pool.next() as mapdl:
+                    use(mapdl)
+
+        second = one_map if mode == "two_maps" else next_loop
+        old = sys.getswitchinterval()
+        # Forces frequent thread switches so the race shows up reliably.
+        sys.setswitchinterval(1e-6)
+        try:
+            for _ in range(runs):
+                threads = [threading.Thread(target=f) for f in (one_map, second)]
+                [t.start() for t in threads]
+                [t.join() for t in threads]
+        finally:
+            sys.setswitchinterval(old)
+
+        assert overlaps[0] == 0, f"{overlaps[0]} tasks shared an instance"
 
     def test_exit_during_respawn_does_not_orphan_instance(self, fake_pool):
         pool = fake_pool
