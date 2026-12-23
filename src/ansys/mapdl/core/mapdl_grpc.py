@@ -1573,7 +1573,7 @@ class MapdlGrpc(
         # try/except here because MAPDL might have not closed the temp file
         try:
             os.remove(tmp_filename)
-        except:
+        except OSError:
             self._log.warning("Unable to remove temporary file %s", tmp_filename)
 
     @protect_grpc
@@ -2461,7 +2461,7 @@ class MapdlGrpc(
             if self._exited:
                 return "MAPDL exited"
             stats = self.slashstatus("PROD", mute=False)
-        except:  # pragma: no cover
+        except Exception:  # pragma: no cover
             return "MAPDL exited"
 
         st = stats.find("*** Products ***")
@@ -2508,7 +2508,7 @@ class MapdlGrpc(
             filename = self.inquire("", "RSTFILE")
             if not filename:
                 filename = self.jobname
-        except:
+        except Exception:
             filename = self.jobname
 
         # ansys decided that a jobname ended in a number needs a bonus "_"
