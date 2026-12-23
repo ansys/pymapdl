@@ -173,9 +173,6 @@ addopts = [
 ]
 
 filterwarnings = [
-  "ignore::DeprecationWarning",
-  "ignore::FutureWarning",
-  "ignore::PendingDeprecationWarning",
   "ignore::ResourceWarning",
   # bogus numpy ABI warning (see numpy/#432)
   "ignore:.*numpy.dtype size changed.*:RuntimeWarning",
