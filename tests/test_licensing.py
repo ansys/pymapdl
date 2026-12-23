@@ -327,6 +327,26 @@ def test_license_wait(tmpdir):
     mock_popen.assert_called()
 
 
+@pytest.mark.parametrize("dirname", ["ansys inc", "ansys_inc"])
+def test__checkout_license_passes_unquoted_exe_path(tmpdir, dirname):
+    fake_util_path = tmpdir.mkdir(dirname).join("ansysli_util")
+    fake_util_path.write("")
+
+    with (
+        patch.object(
+            licensing,
+            "get_ansys_license_utility_path",
+            return_value=str(fake_util_path),
+        ),
+        patch.object(licensing.subprocess, "Popen") as mock_popen,
+    ):
+        mock_popen.return_value.stdout = io.BytesIO(b"")
+        licensing.LicenseChecker()._checkout_license("meba")
+
+    args = mock_popen.call_args.args[0]
+    assert args == [str(fake_util_path), "-checkout", "meba"]
+
+
 def test_license_check():
     license_checker = licensing.LicenseChecker()
 
