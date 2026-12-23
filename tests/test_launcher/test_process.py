@@ -492,7 +492,7 @@ class TestWaitForErrorFile:
             with open(err_file, "w") as f:
                 f.write("")
 
-            process._wait_for_error_file(tmpdir, timeout=10)
+            process._wait_for_error_file(tmpdir, timeout=10, jobname="test")
 
     def test_wait_for_error_file_timeout(self):
         """Test timeout when error file is never created."""
@@ -515,7 +515,7 @@ class TestWaitForErrorFile:
             thread = threading.Thread(target=create_err_later, daemon=True)
             thread.start()
 
-            process._wait_for_error_file(tmpdir, timeout=5)
+            process._wait_for_error_file(tmpdir, timeout=5, jobname="test")
 
             thread.join(timeout=5)
 
@@ -527,7 +527,7 @@ class TestWaitForErrorFile:
                 f.write("")
 
             # File exists, so should succeed despite potential errors
-            process._wait_for_error_file(tmpdir, timeout=10)
+            process._wait_for_error_file(tmpdir, timeout=10, jobname="test")
 
 
 # ============================================================================
@@ -925,12 +925,15 @@ class TestPhase4QueueMonitoringEdgeCases:
     def test_wait_for_error_file_found(self):
         """Test detection of MAPDL error file (.err)."""
         with patch("os.path.isdir") as mock_isdir:
-            with patch("os.listdir") as mock_listdir:
+            with (
+                patch("os.listdir") as mock_listdir,
+                patch("os.path.getmtime", return_value=1.0),
+            ):
                 mock_isdir.return_value = True
                 mock_listdir.return_value = ["test.err", "file.txt"]
 
                 # Should find .err file and return
-                process._wait_for_error_file("/tmp/run", timeout=10)
+                process._wait_for_error_file("/tmp/run", timeout=10, jobname="test")
 
                 mock_listdir.assert_called_with("/tmp/run")
 
