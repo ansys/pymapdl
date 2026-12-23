@@ -22,6 +22,7 @@
 
 import gc
 import io
+from queue import Queue
 import subprocess
 import threading
 import time
@@ -270,6 +271,23 @@ def test_cdread_rejects_unknown_option():
 
     with pytest.raises(ValueError, match='Option "UNKNOWN" is not supported'):
         MapdlGrpc.cdread(mock_mapdl, "unknown", "model", "cdb")
+
+
+def test_create_process_stds_queue_reuses_startup_stderr_reader():
+    """The client keeps the launcher's stderr reader instead of adding a second one."""
+    mock = _make_mock_mapdl()
+    proc = _make_mock_process()
+    proc.stdout = None
+    proc._startup_stderr_queue = Queue()
+    proc._startup_stderr_thread = Mock()
+
+    with patch("ansys.mapdl.core.launcher._create_queue_for_std") as create_queue:
+        create_queue.return_value = (None, None)
+        MapdlGrpc._create_process_stds_queue(mock, proc)
+
+    assert mock._stderr_queue is proc._startup_stderr_queue
+    assert mock._stderr_thread is proc._startup_stderr_thread
+    create_queue.assert_called_once_with(None)
 
 
 class TestCloseProcessPipes:

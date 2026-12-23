@@ -669,6 +669,33 @@ class TestWaitForProcessReady:
 
         assert "died" in str(exc_info.value)
 
+    def test_wait_for_process_ready_drains_stderr(self, tmp_path):
+        """A child that fills its stderr pipe before starting is not blocked."""
+        child = (
+            "import sys, time\n"
+            "sys.stderr.write('E' * 1_000_000)\n"
+            "sys.stderr.flush()\n"
+            "open('file.err', 'w').close()\n"
+            "print('GRPC SERVER Server listening on 127.0.0.1:50052', flush=True)\n"
+            "time.sleep(30)\n"
+        )
+        proc = process._start_subprocess(
+            cmd=[sys.executable, "-c", child],
+            cwd=str(tmp_path),
+            env=os.environ.copy(),
+            output_file=None,
+        )
+        try:
+            process.wait_for_process_ready(
+                process=proc, run_location=str(tmp_path), timeout=10, cmd=["mapdl"]
+            )
+        finally:
+            proc.kill()
+            proc.wait(timeout=10)
+
+        assert (tmp_path / "file.err").exists()
+        assert proc._startup_stderr_queue is not None
+
 
 # ============================================================================
 # Launch MAPDL Process Tests
