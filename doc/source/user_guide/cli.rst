@@ -343,6 +343,31 @@ MAPDL files to PyMAPDL. For more information, see
 :ref:`ref_cli_converter`.
 
 
+.. _ref_cli_doctor:
+
+Check why MAPDL does not launch
+===============================
+
+When MAPDL fails to start, run ``pymapdl doctor`` to find the cause. It does
+not launch MAPDL. It checks the executable and its version, whether the port is
+free, whether the run folder is writable, leftover ``*.lock`` files, and whether
+the license server set in ``ANSYSLMD_LICENSE_FILE`` answers. It accepts the
+``--exec-file``, ``--port`` and ``--run-location`` options of ``pymapdl start``
+and resolves them the same way.
+
+.. code:: console
+
+    $ pymapdl doctor --exec-file /ansys_inc/v261/ansys/bin/ansys261
+    ✓ Executable: /ansys_inc/v261/ansys/bin/ansys261 (version 261)
+    ✗ Port: 50052 is used by process ansys.e (PID 4242)
+        Hint: Stop it with 'pymapdl stop --port 50052' or pass another --port.
+    ✓ Run folder: /tmp is writable
+    ✓ Lock files: none (the launcher uses a new temporary folder)
+    ✓ License server: 1055@licserver answers
+
+The command exits with ``1`` when any check fails.
+
+
 .. _ref_cli_exec:
 
 Execute MAPDL commands
@@ -693,6 +718,8 @@ long form of the command options as keyword arguments:
      - :func:`list_instances() <ansys.mapdl.core.cli.list_instances.list_instances>`
    * - ``pymapdl check``
      - :func:`check() <ansys.mapdl.core.cli.check.check>`
+   * - ``pymapdl doctor``
+     - :func:`doctor() <ansys.mapdl.core.cli.doctor.doctor>`
    * - ``pymapdl exec``
      - :func:`exec_commands() <ansys.mapdl.core.cli.exec.exec_commands>`
    * - ``pymapdl convert``
