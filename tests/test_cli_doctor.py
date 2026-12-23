@@ -22,7 +22,6 @@
 
 """Tests for ``pymapdl doctor``. No MAPDL is needed."""
 
-import os
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -40,7 +39,6 @@ def env(monkeypatch, tmp_path):
     """Make every check pass; a test then breaks one piece."""
     exec_file = tmp_path / "ansys261.exe"
     exec_file.write_text("")
-    monkeypatch.setenv("ANSYSLMD_LICENSE_FILE", "1055@licserver")
     for var in ("PYMAPDL_PORT", "PYMAPDL_MAPDL_EXEC", "PYMAPDL_MAPDL_VERSION"):
         monkeypatch.delenv(var, raising=False)
     with (
@@ -49,13 +47,11 @@ def env(monkeypatch, tmp_path):
             f"{DOCTOR}.check_port_status",
             side_effect=lambda port: PortStatus(port, True, False, None),
         ) as port_status,
-        patch(f"{DOCTOR}.socket.create_connection") as connect,
     ):
         yield MagicMock(
             exec_file=str(exec_file),
             folder=tmp_path,
             port_status=port_status,
-            connect=connect,
             monkeypatch=monkeypatch,
         )
 
@@ -69,34 +65,16 @@ def run(*args):
 
 
 def test_all_checks_pass(env):
-    result = run(
-        "--exec-file",
-        env.exec_file,
-        "--port",
-        "50300",
-        "--run-location",
-        str(env.folder),
-    )
+    env.monkeypatch.setenv("PYMAPDL_PORT", "50300")
+    result = run("--exec-file", env.exec_file, "--run-location", str(env.folder))
 
     assert result.exit_code == 0, result.output
     assert result.output.splitlines() == [
         f"✓ Executable: {env.exec_file} (version 261)",
         "✓ Port: 50300 is free",
         f"✓ Run folder: {env.folder} is writable",
-        "✓ Lock files: none",
-        "✓ License server: 1055@licserver answers",
     ]
     env.port_status.assert_called_once_with(50300)
-    env.connect.assert_called_once_with(("licserver", 1055), 3)
-
-
-def test_missing_executable(env):
-    bogus = str(env.folder / "nope.exe")
-    result = run("--exec-file", bogus)
-
-    assert result.exit_code == 1
-    assert f'✗ Executable: Invalid MAPDL executable at "{bogus}"' in result.output
-    assert "Hint: Pass --exec-file or set the PYMAPDL_MAPDL_EXEC" in result.output
 
 
 def test_auto_detection_never_prompts(env):
@@ -123,14 +101,6 @@ def test_port_used_by_process(env):
     assert "Hint: Stop it with 'pymapdl stop --port 50300'" in result.output
 
 
-def test_port_from_env_var(env):
-    env.monkeypatch.setenv("PYMAPDL_PORT", "50301")
-    result = run("--exec-file", env.exec_file)
-
-    assert result.exit_code == 0, result.output
-    env.port_status.assert_called_once_with(50301)
-
-
 def test_run_folder_not_writable(env):
     with patch(f"{DOCTOR}.tempfile.TemporaryFile", side_effect=PermissionError("no")):
         result = run("--exec-file", env.exec_file, "--run-location", str(env.folder))
@@ -149,50 +119,17 @@ def test_missing_run_folder_checks_parent(env):
     assert not missing.exists()
 
 
-def test_leftover_lock_files(env):
-    (env.folder / "file.lock").write_text("")
-    (env.folder / "other.lock").write_text("")
-    result = run("--exec-file", env.exec_file, "--run-location", str(env.folder))
-
-    assert result.exit_code == 1
-    locks = [str(env.folder / "file.lock"), str(env.folder / "other.lock")]
-    assert f"✗ Lock files: found {', '.join(locks)}" in result.output
-    assert "Hint: Stop the MAPDL using this folder" in result.output
-
-
-@pytest.mark.parametrize(
-    "value, error, expected",
-    [
-        (None, None, "✗ License server: ANSYSLMD_LICENSE_FILE is not set"),
-        ("1055@licserver", OSError("timed out"), "1055@licserver (timed out)"),
-        ("1055@down" + os.pathsep + "@up", OSError("refused"), "✓ License server: @up"),
-    ],
-)
-def test_license_server(env, value, error, expected):
-    if value is None:
-        env.monkeypatch.delenv("ANSYSLMD_LICENSE_FILE")
-    else:
-        env.monkeypatch.setenv("ANSYSLMD_LICENSE_FILE", value)
-    env.connect.side_effect = [error, MagicMock()]
-
-    result = run("--exec-file", env.exec_file)
-
-    assert expected in result.output
-    assert result.exit_code == (0 if expected.startswith("✓") else 1)
-
-
 def test_all_failures_listed(env):
-    env.monkeypatch.delenv("ANSYSLMD_LICENSE_FILE")
     env.port_status.side_effect = lambda port: PortStatus(port, False, False, None)
-    (env.folder / "file.lock").write_text("")
 
-    result = run(
-        "--exec-file", str(env.folder / "nope.exe"), "--run-location", str(env.folder)
-    )
+    bogus = str(env.folder / "nope.exe")
+    result = run("--exec-file", bogus, "--run-location", str(env.folder))
 
     assert result.exit_code == 1
-    assert result.output.count("✗") == 4
-    assert result.output.count("Hint:") == 4
+    assert f'✗ Executable: Invalid MAPDL executable at "{bogus}"' in result.output
+    assert "Hint: Pass --exec-file or set the PYMAPDL_MAPDL_EXEC" in result.output
+    assert result.output.count("✗") == 2
+    assert result.output.count("Hint:") == 2
     assert "✓ Run folder" in result.output
     assert "used by an unknown process" in result.output
 

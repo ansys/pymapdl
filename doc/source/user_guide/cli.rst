@@ -350,8 +350,7 @@ Check why MAPDL does not launch
 
 When MAPDL fails to start, run ``pymapdl doctor`` to find the cause. It does
 not launch MAPDL. It checks the executable and its version, whether the port is
-free, whether the run folder is writable, leftover ``*.lock`` files, and whether
-the license server set in ``ANSYSLMD_LICENSE_FILE`` answers. It accepts the
+free, and whether the run folder is writable. It accepts the
 ``--exec-file``, ``--port`` and ``--run-location`` options of ``pymapdl start``
 and resolves them the same way.
 
@@ -362,8 +361,6 @@ and resolves them the same way.
     ✗ Port: 50052 is used by process ansys.e (PID 4242)
         Hint: Stop it with 'pymapdl stop --port 50052' or pass another --port.
     ✓ Run folder: /tmp is writable
-    ✓ Lock files: none (the launcher uses a new temporary folder)
-    ✓ License server: 1055@licserver answers
 
 The command exits with ``1`` when any check fails.
 

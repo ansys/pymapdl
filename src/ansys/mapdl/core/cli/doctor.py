@@ -23,10 +23,8 @@
 """``pymapdl doctor`` sub-command implementation."""
 
 import contextlib
-import glob
 import io
 import os
-import socket
 import sys
 import tempfile
 from typing import List, NamedTuple, Optional
@@ -40,11 +38,6 @@ from ansys.mapdl.core.launcher.config import (
 )
 from ansys.mapdl.core.launcher.errors import ConfigurationError
 from ansys.mapdl.core.launcher.network import check_port_status
-from ansys.mapdl.core.licensing import LIC_FILE_ENVAR
-
-# FlexNet port used when a license entry gives only ``@host``.
-_DEFAULT_LICENSE_PORT = 1055
-_LICENSE_TIMEOUT = 3
 
 
 class DoctorCheck(NamedTuple):
@@ -95,8 +88,7 @@ def doctor(
     Returns
     -------
     list of DoctorCheck
-        One result per check: executable, port, run folder, lock files and
-        license server.
+        One result per check: executable, port and run folder.
 
     Examples
     --------
@@ -109,8 +101,6 @@ def doctor(
         _check_exec_file(exec_file),
         _check_port(port),
         _check_run_location(run_location),
-        _check_lock_files(run_location),
-        _check_license_server(),
     ]
 
 
@@ -181,59 +171,6 @@ def _check_run_location(run_location: Optional[str]) -> DoctorCheck:
     return DoctorCheck("Run folder", True, f"{folder} is writable")
 
 
-def _check_lock_files(run_location: Optional[str]) -> DoctorCheck:
-    """Look for lock files left by a crashed MAPDL in the run folder."""
-    if not run_location:
-        return DoctorCheck(
-            "Lock files", True, "none (the launcher uses a new temporary folder)"
-        )
-
-    locks = sorted(glob.glob(os.path.join(run_location, "*.lock")))
-    if not locks:
-        return DoctorCheck("Lock files", True, "none")
-    return DoctorCheck(
-        "Lock files",
-        False,
-        "found " + ", ".join(locks),
-        "Stop the MAPDL using this folder, or delete the files if it crashed.",
-    )
-
-
-def _check_license_server() -> DoctorCheck:
-    """Check that the license server variable is set and its servers answer."""
-    value = os.environ.get(LIC_FILE_ENVAR, "").strip()
-    if not value:
-        return DoctorCheck(
-            "License server",
-            False,
-            f"{LIC_FILE_ENVAR} is not set",
-            f"Set {LIC_FILE_ENVAR} to <port>@<host>, for example 1055@licserver.",
-        )
-
-    tried = []
-    for entry in filter(None, value.split(os.pathsep)):
-        if "@" not in entry:
-            if os.path.isfile(entry):
-                return DoctorCheck("License server", True, f"license file {entry}")
-            tried.append(f"{entry} (no such file)")
-            continue
-
-        port_text, host = entry.split("@", 1)
-        try:
-            lic_port = int(port_text) if port_text else _DEFAULT_LICENSE_PORT
-            with socket.create_connection((host, lic_port), _LICENSE_TIMEOUT):
-                return DoctorCheck("License server", True, f"{entry} answers")
-        except (OSError, ValueError) as err:
-            tried.append(f"{entry} ({err})")
-
-    return DoctorCheck(
-        "License server",
-        False,
-        "no server answers: " + "; ".join(tried),
-        "Check the host and port, your network or VPN, and that the server runs.",
-    )
-
-
 def _marks(encoding: Optional[str]) -> tuple[str, str]:
     """Return the pass and fail marks the output stream can encode."""
     try:
@@ -245,7 +182,7 @@ def _marks(encoding: Optional[str]) -> tuple[str, str]:
 
 @click.command(
     short_help="Check why MAPDL might fail to launch, without launching it.",
-    help="""Check the MAPDL executable, the port, the run folder, lock files and the license server.
+    help="""Check the MAPDL executable, the port and the run folder.
 
 Exits with 1 when any check fails.
 
