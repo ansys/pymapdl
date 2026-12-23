@@ -23,7 +23,7 @@
 """PyMAPDL specific errors"""
 
 from enum import Enum
-from functools import cache, wraps
+from functools import cache, partial, wraps
 import os
 import pathlib
 import re
@@ -436,15 +436,21 @@ def handler(sig, frame):  # pragma: no cover
     SIGINT_TRACKER.append(True)
 
 
-def protect_grpc(func: Callable) -> Callable:
+def protect_grpc(func: Optional[Callable] = None, *, retry: bool = True) -> Callable:
     """Capture gRPC exceptions and return a more succinct error message
 
     Capture KeyboardInterrupt to avoid segfaulting MAPDL.
     Responses exceeding the configured message size are not retried.
 
+    Use ``@protect_grpc(retry=False)`` for calls that change the model, such as
+    sending a command: when the reply is lost, MAPDL might already have run it,
+    so sending it again could run it twice.
+
     This works some of the time, but not all the time.  For some
     reason gRPC still captures SIGINT.
     """
+    if func is None:
+        return partial(protect_grpc, retry=retry)
 
     @wraps(func)
     def wrapper(*args, **kwargs):
@@ -553,6 +559,9 @@ def protect_grpc(func: Callable) -> Callable:
                     raise MapdlgRPCError(
                         f"UNIMPLEMENTED: '{func.__name__}' was refused by the MAPDL server."
                     )
+
+                if not retry:
+                    handle_generic_grpc_error(error, func, args, kwargs)
 
                 if not mapdl.exited:
                     i_attemps += 1
@@ -851,7 +860,9 @@ def handle_generic_grpc_error(
             msg = f"{msg}\n{error_file_tail}"
 
         # Making sure we do not keep executing gRPC calls.
-        # Must close unfinished processes
+        # Marked exited first so 'exit' does not send cleanup commands that
+        # fail and land back here.
+        mapdl._exited = True
         mapdl.exit()
         raise MapdlExitedError(msg)
 
