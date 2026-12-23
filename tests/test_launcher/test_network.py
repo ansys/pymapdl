@@ -209,9 +209,7 @@ class TestGetProcessAtPort:
 
     def test_get_process_at_port_unknown_pid(self):
         """Test a listening socket whose owner pid is not reported."""
-        with patch(
-            "psutil.net_connections", return_value=[self._listen(50052, None)]
-        ):
+        with patch("psutil.net_connections", return_value=[self._listen(50052, None)]):
             result = get_process_at_port(50052)
             assert result is None
 
