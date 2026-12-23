@@ -36,6 +36,7 @@ from ansys.tools.common.versioning import version_string_as_tuple
 import grpc
 
 from ansys.mapdl.core.errors import (
+    DOCTOR_HINT,
     MapdlConnectionError,
     MapdlDidNotStart,
     MapdlRuntimeError,
@@ -465,7 +466,7 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
                         pid = getattr(self._mapdl_process, "pid", "'Not found'")
                         pid_msg = f" PID: {pid}"
                     raise MapdlConnectionError(
-                        msg + f" The MAPDL process has died{pid_msg}."
+                        msg + f" The MAPDL process has died{pid_msg}.\n{DOCTOR_HINT}"
                     )
 
             # Raise any deferred monitor exception (e.g. when the loop broke

@@ -17,6 +17,11 @@ When MAPDL fails to launch, PyMAPDL usually raises a generic error such as
 PyMAPDL log and in the files that MAPDL writes to its working directory.
 To find it, follow these steps.
 
+Before you start, run ``pymapdl doctor`` to check your setup. Startup errors
+end with this hint. The command checks the executable, the port, the run
+folder, leftover lock files, and the license server without launching MAPDL.
+For more information, see :ref:`ref_cli_doctor`.
+
 Step 1: Record the PyMAPDL log
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
