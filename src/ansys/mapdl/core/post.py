@@ -2915,53 +2915,10 @@ class PostProcessing:
         component = check_comp(component, COMPONENT_STRESS_TYPE)
         return self.nodal_values("EPTH", component)
 
+    @_doc(_PLOT_NODAL_COMPONENT_STRAIN_DOC, kind="thermal")
     def plot_nodal_thermal_component_strain(
         self, component, show_node_numbering=False, **kwargs
     ):
-        """Plot nodal thermal component strain.
-
-        Parameters
-        ----------
-        component : str
-            Nodal thermal component to plot.  Must be ``'X'``,
-            ``'Y'``, ``'Z'``, ``'XY'``, ``'YZ'``, or ``'XZ'``.
-
-        show_node_numbering : bool, optional
-            Plot the node numbers of surface nodes.
-
-        **kwargs : dict, optional
-            Keyword arguments passed to :class:`MapdlPlotter
-            <ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`.
-
-        Returns
-        -------
-        pyvista.plotting.renderer.CameraPosition
-            Camera position from plotter.  Can be reused as an input
-            parameter to use the same camera position for future
-            plots.
-            Only returned when ``return_cpos`` is ``True``.
-
-        pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is not shown yet, so
-            you can still edit it using PyVista Plotter methods.
-            Only when ``return_plotter`` kwarg is ``True``.
-
-        Notes
-        -----
-        If ``graphics_backend=GraphicsBackend.PYVISTA`` (default), this function uses
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`
-        You can pass key arguments to
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>` using
-        ``kwargs`` argument. For example, ``show_axes`` , ``background``, etc.
-
-        Examples
-        --------
-        Plot the nodal thermal component strain "X" for the second result set.
-
-        >>> mapdl.post1()
-        >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.plot_nodal_thermal_component_strain('X')
-        """
         disp = self.nodal_thermal_component_strain(component)
         kwargs.setdefault(
             "scalar_bar_args",
@@ -3011,53 +2968,10 @@ class PostProcessing:
         component = check_comp(component, PRINCIPAL_TYPE)
         return self.nodal_values("EPTH", component)
 
+    @_doc(_PLOT_NODAL_PRINCIPAL_STRAIN_DOC, kind="thermal")
     def plot_nodal_thermal_principal_strain(
         self, component, show_node_numbering=False, **kwargs
     ):
-        """Plot thermal nodal principal strain.
-
-        Parameters
-        ----------
-        component : str
-            Nodal principal strain component to plot.  Must be
-            ``'1'``, ``'2'``, or ``'3'``.
-
-        show_node_numbering : bool, optional
-            Plot the node numbers of surface nodes.
-
-        **kwargs : dict, optional
-            Keyword arguments passed to :class:`MapdlPlotter
-            <ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`.
-
-        Returns
-        -------
-        pyvista.plotting.renderer.CameraPosition
-            Camera position from plotter.  Can be reused as an input
-            parameter to use the same camera position for future
-            plots.
-            Only returned when ``return_cpos`` is ``True``.
-
-        pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is not shown yet, so
-            you can still edit it using PyVista Plotter methods.
-            Only when ``return_plotter`` kwarg is ``True``.
-
-        Notes
-        -----
-        If ``graphics_backend=GraphicsBackend.PYVISTA`` (default), this function uses
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`
-        You can pass key arguments to
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>` using
-        ``kwargs`` argument. For example, ``show_axes`` , ``background``, etc.
-
-        Examples
-        --------
-        Plot the nodal principal strain "1" for the second result set.
-
-        >>> mapdl.post1()
-        >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.plot_nodal_thermal_principal_strain('1')
-        """
         disp = self.nodal_thermal_principal_strain(component)
         kwargs.setdefault(
             "scalar_bar_args",
@@ -3067,92 +2981,12 @@ class PostProcessing:
             disp, show_node_numbering=show_node_numbering, **kwargs
         )
 
+    @_doc(_NODAL_STRAIN_INTENSITY_DOC, kind="thermal", Kind="Thermal", item="EPTH")
     def nodal_thermal_strain_intensity(self) -> np.ndarray:
-        """The thermal nodal strain intensity of the current result.
-
-        Equivalent MAPDL command:
-
-        * ``PRNSOL, EPTH, PRIN``
-
-        Returns
-        -------
-        numpy.ndarray
-            Numpy array containing the thermal nodal strain intensity
-            of the current result.
-
-        Notes
-        -----
-        The nodal results are averaged across all selected elements.
-        Not all nodes will contain valid results (e.g. midside nodes),
-        and those nodes will report a zero value.
-
-        Elements that are not selected will not contribute to the
-        averaged nodal values, and if a node's attached elements are
-        all unselected, the node will report a zero value.
-
-        Examples
-        --------
-        Thermal strain intensity for result 2.
-
-        >>> mapdl.post1()
-        >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.nodal_thermal_strain_intensity()
-        array([15488.84357602, 16434.95432337, 15683.2334295 , ...,
-                   0.        ,     0.        ,     0.        ])
-        """
         return self.nodal_values("EPTH", "INT")
 
+    @_doc(_PLOT_NODAL_STRAIN_INTENSITY_DOC, kind="thermal")
     def plot_nodal_thermal_strain_intensity(self, show_node_numbering=False, **kwargs):
-        """Plot the thermal nodal strain intensity of the current result.
-
-        Parameters
-        ----------
-        show_node_numbering : bool, optional
-            Plot the node numbers of surface nodes.
-
-        **kwargs : dict, optional
-            Keyword arguments passed to :class:`MapdlPlotter
-            <ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`.
-
-        Returns
-        -------
-        pyvista.plotting.renderer.CameraPosition
-            Camera position from plotter.  Can be reused as an input
-            parameter to use the same camera position for future
-            plots.
-            Only returned when ``return_cpos`` is ``True``.
-
-        pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is not shown yet, so
-            you can still edit it using PyVista Plotter methods.
-            Only when ``return_plotter`` kwarg is ``True``.
-
-        Notes
-        -----
-        If ``graphics_backend=GraphicsBackend.PYVISTA`` (default), this function uses
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`
-        You can pass key arguments to
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>` using
-        ``kwargs`` argument. For example, ``show_axes`` , ``background``, etc.
-
-        Examples
-        --------
-        Plot the thermal strain intensity for the second result.
-
-        >>> mapdl.post1()
-        >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.plot_nodal_thermal_strain_intensity()
-
-        Plot off screen and save a screenshot.
-
-        >>> mapdl.post_processing.plot_nodal_thermal_strain_intensity(off_screen=True,
-        ...                                                           savefig='seqv_00.png')
-
-        Subselect a single result type and plot those strain results.
-
-        >>> mapdl.esel('S', 'TYPE', vmin=1)
-        >>> mapdl.post_processing.plot_nodal_thermal_strain_intensity()
-        """
         scalars = self.nodal_thermal_strain_intensity()
         kwargs.setdefault(
             "scalar_bar_args", {"title": "Thermal Nodal\nStrain Intensity"}
@@ -3161,98 +2995,12 @@ class PostProcessing:
             scalars, show_node_numbering=show_node_numbering, **kwargs
         )
 
+    @_doc(_NODAL_EQV_STRAIN_DOC, kind="thermal", Kind="Thermal", item="EPTH")
     def nodal_thermal_eqv_strain(self) -> np.ndarray:
-        """The thermal nodal equivalent strain of the current result.
-
-        Equivalent MAPDL command:
-
-        * ``PRNSOL, EPTH, PRIN``
-
-        Returns
-        -------
-        numpy.ndarray
-            Numpy array containing the thermal nodal equivalent strain
-            of the current result.
-
-        Notes
-        -----
-        The nodal results are averaged across all selected elements.
-        Not all nodes will contain valid results (e.g. midside nodes),
-        and those nodes will report a zero value.
-
-        Elements that are not selected will not contribute to the
-        averaged nodal values, and if a node's attached elements are
-        all unselected, the node will report a zero value.
-
-        Examples
-        --------
-        Thermal equivalent strain for the current result.
-
-        >>> mapdl.post_processing.nodal_thermal_eqv_strain()
-        array([15488.84357602, 16434.95432337, 15683.2334295 , ...,
-                   0.        ,     0.        ,     0.        ])
-
-        Strain from result 2.
-
-        >>> mapdl.post1()
-        >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.nodal_thermal_eqv_strain()
-        array([15488.84357602, 16434.95432337, 15683.2334295 , ...,
-                   0.        ,     0.        ,     0.        ])
-        """
         return self.nodal_values("EPTH", "EQV")
 
+    @_doc(_PLOT_NODAL_EQV_STRAIN_DOC, kind="thermal")
     def plot_nodal_thermal_eqv_strain(self, show_node_numbering=False, **kwargs):
-        """Plot the thermal nodal equivalent strain of the current result.
-
-        Parameters
-        ----------
-        show_node_numbering : bool, optional
-            Plot the node numbers of surface nodes.
-
-        **kwargs : dict, optional
-            Keyword arguments passed to :class:`MapdlPlotter
-            <ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`.
-
-        Returns
-        -------
-        pyvista.plotting.renderer.CameraPosition
-            Camera position from plotter.  Can be reused as an input
-            parameter to use the same camera position for future
-            plots.
-            Only returned when ``return_cpos`` is ``True``.
-
-        pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is not shown yet, so
-            you can still edit it using PyVista Plotter methods.
-            Only when ``return_plotter`` kwarg is ``True``.
-
-        Notes
-        -----
-        If ``graphics_backend=GraphicsBackend.PYVISTA`` (default), this function uses
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`
-        You can pass key arguments to
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>` using
-        ``kwargs`` argument. For example, ``show_axes`` , ``background``, etc.
-
-        Examples
-        --------
-        Plot the thermal equivalent strain for the second result.
-
-        >>> mapdl.post1()
-        >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.plot_nodal_thermal_eqv_strain()
-
-        Plot off screen and save a screenshot.
-
-        >>> mapdl.post_processing.plot_nodal_thermal_eqv_strain(off_screen=True,
-        ...                                                     savefig='seqv_00.png')
-
-        Subselect a single result type and plot those strain results.
-
-        >>> mapdl.esel('S', 'TYPE', vmin=1)
-        >>> mapdl.post_processing.plot_nodal_thermal_eqv_strain(smooth_shading=True)
-        """
         scalars = self.nodal_thermal_eqv_strain()
         kwargs.setdefault(
             "scalar_bar_args", {"title": "Thermal Nodal\nEquivalent Strain"}
