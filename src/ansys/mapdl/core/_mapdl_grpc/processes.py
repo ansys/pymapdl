@@ -79,7 +79,15 @@ class _GrpcProcessMixin(_GrpcMixinBase):
         if not process:
             process = self._mapdl_process
 
-        self._stdout_queue, self._stdout_thread = _create_queue_for_std(process.stdout)
+        startup_stdout = getattr(process, "_startup_stdout_queue", None)
+        if isinstance(startup_stdout, Queue):
+            self._stdout_queue = startup_stdout
+            self._stdout_thread = process._startup_stdout_thread
+        else:
+            self._stdout_queue, self._stdout_thread = _create_queue_for_std(
+                process.stdout
+            )
+
         startup_stderr = getattr(process, "_startup_stderr_queue", None)
         if isinstance(startup_stderr, Queue):
             self._stderr_queue = startup_stderr
