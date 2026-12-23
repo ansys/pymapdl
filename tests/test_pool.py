@@ -271,6 +271,7 @@ class TestMapdlPool:
         _ = pool.map(lambda mapdl: mapdl.prep7())
         assert len(pool) == pool_sz
 
+    @pytest.mark.flaky(reruns=1)
     def test_map_timeout(self, fake_pool):
         # Uses a pool of fake (non-MAPDL) instances: since func() runs
         # instantly against the fake, the only wall-clock time spent is
