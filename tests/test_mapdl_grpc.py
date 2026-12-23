@@ -22,6 +22,7 @@
 
 import gc
 import io
+import os
 import subprocess
 import threading
 import time
@@ -270,6 +271,28 @@ def test_cdread_rejects_unknown_option():
 
     with pytest.raises(ValueError, match='Option "UNKNOWN" is not supported'):
         MapdlGrpc.cdread(mock_mapdl, "unknown", "model", "cdb")
+
+
+@pytest.mark.parametrize("failing_step", ["_stream_input", "_raise_errors"])
+def test_flush_stored_removes_temp_file_on_failure(tmp_path, failing_step):
+    """The temporary input file is removed even when running it fails."""
+    mock_mapdl = MagicMock(spec=MapdlGrpc)
+    mock_mapdl._stored_commands = ["/PREP7"]
+    mock_mapdl._apdl_log = None
+    mock_mapdl._ignore_errors = False
+    mock_mapdl._log = MagicMock()
+    mock_mapdl._stream_input.return_value = "LINE=       0\n *** ERROR ***"
+    getattr(mock_mapdl, failing_step).side_effect = MapdlRuntimeError("failed")
+
+    with (
+        patch("tempfile.gettempdir", return_value=str(tmp_path)),
+        pytest.raises(MapdlRuntimeError, match="failed"),
+    ):
+        MapdlGrpc._flush_stored(mock_mapdl)
+
+    tmp_file = mock_mapdl._stream_input.call_args.args[0]
+    assert os.path.dirname(tmp_file) == str(tmp_path)
+    assert list(tmp_path.iterdir()) == []
 
 
 class TestCloseProcessPipes:
