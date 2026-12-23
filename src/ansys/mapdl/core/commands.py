@@ -666,7 +666,7 @@ class CommandListingOutput(CommandOutput):
 
     def _format(self) -> str:
         """Perform some formatting (replacing mainly) in the raw text."""
-        return re.sub(r"[^E](-)", " -", self.__str__())
+        return re.sub(r"(?<=[\d.])-", " -", self.__str__())
 
     def _get_body(self, trail_header: List[str] | None = None) -> list[str]:
         """Get command body text.
