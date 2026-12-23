@@ -628,6 +628,52 @@ class TestMapdlPool:
         assert [each["ip"] for each in pool_._threads] == ips
         assert [each["port"] for each in pool_._threads] == ports
 
+    @patch("ansys.mapdl.core.pool.MapdlPool._spawn_mapdl", patch_spawn_mapdl)
+    @patch("socket.gethostbyname", lambda *args, **kwargs: args[0])
+    @pytest.mark.parametrize(
+        "ip,expected", [("127.0.0.5", "127.0.0.5"), (None, "123.45.67.1")]
+    )
+    def test_ip_argument_beats_env_var(self, monkeypatch, ip, expected):
+        monkeypatch.setenv("PYMAPDL_IP", "123.45.67.1")
+        monkeypatch.delenv("PYMAPDL_START_INSTANCE", raising=False)
+
+        pool_ = MapdlPool(
+            1,
+            ip=ip,
+            port=[50052],
+            start_instance=False,
+            wait=False,
+            restart_failed=False,
+        )
+
+        assert [each["ip"] for each in pool_._threads] == [expected]
+
+    @patch("ansys.mapdl.core.pool.MapdlPool._spawn_mapdl", patch_spawn_mapdl)
+    @patch(
+        "ansys.mapdl.core.pool.available_ports",
+        lambda n, start: list(range(start, start + n)),
+    )
+    @pytest.mark.parametrize(
+        "exec_file,expected",
+        [
+            (FAKE_EXEC_FILE, FAKE_EXEC_FILE),
+            (None, "/ansys_inc/v222/ansys/bin/ansys222"),
+        ],
+    )
+    def test_exec_file_argument_beats_env_var(self, monkeypatch, exec_file, expected):
+        monkeypatch.setenv("PYMAPDL_MAPDL_EXEC", "/ansys_inc/v222/ansys/bin/ansys222")
+        monkeypatch.delenv("PYMAPDL_IP", raising=False)
+
+        pool_ = MapdlPool(
+            2,
+            exec_file=exec_file,
+            start_instance=True,
+            wait=False,
+            restart_failed=False,
+        )
+
+        assert [each["exec_file"] for each in pool_._threads] == [expected, expected]
+
     @skip_if_ignore_pool
     @requires("local")
     def test_next(self, pool):
