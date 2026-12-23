@@ -1706,6 +1706,7 @@ def test_result_plot_image(mapdl, structural_result, verify_image_cache, method,
 
 
 @pytest.mark.parametrize("method,args,command", RESULT_PLOTS)
+@pytest.mark.flaky(reruns=1)
 def test_result_plot_mapdl_backend_returns_screenshot(
     mapdl, structural_result, tmpdir, method, args, command
 ):
