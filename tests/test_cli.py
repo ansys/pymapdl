@@ -2100,6 +2100,32 @@ def test_stop_pid_kill_failed(run_cli):
     assert "could not be killed" in output.lower()
 
 
+@requires("click")
+@pytest.mark.parametrize(
+    "arguments,stopped",
+    [
+        ("stop --all", []),
+        (f"stop --port {PORT1}", []),
+        ("stop --pid 12345", []),
+        ("stop --pid 0", None),
+    ],
+)
+def test_stop_failure_exit_code(arguments, stopped):
+    """``pymapdl stop`` exits with 1 when it stops nothing or gets a bad argument."""
+    from click.testing import CliRunner
+
+    from ansys.mapdl.core.cli import main
+
+    side_effect = ValueError("bad argument") if stopped is None else None
+    with patch(
+        "ansys.mapdl.core.cli.stop.stop", return_value=stopped, side_effect=side_effect
+    ):
+        result = CliRunner().invoke(main, arguments.split(" "))
+
+    assert result.exit_code == 1, result.output
+    assert "ERROR" in result.output
+
+
 def test_kill_process():
     """Test _kill_process calls proc.kill() (line 175)."""
     from ansys.mapdl.core.launcher.connection import _kill_process
