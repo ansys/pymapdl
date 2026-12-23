@@ -492,7 +492,7 @@ class TestWaitForErrorFile:
             with open(err_file, "w") as f:
                 f.write("")
 
-            process._wait_for_error_file(tmpdir, timeout=10)
+            process._wait_for_error_file(tmpdir, timeout=10, jobname="test")
 
     def test_wait_for_error_file_timeout(self):
         """Test timeout when error file is never created."""
@@ -515,7 +515,7 @@ class TestWaitForErrorFile:
             thread = threading.Thread(target=create_err_later, daemon=True)
             thread.start()
 
-            process._wait_for_error_file(tmpdir, timeout=5)
+            process._wait_for_error_file(tmpdir, timeout=5, jobname="test")
 
             thread.join(timeout=5)
 
@@ -527,7 +527,7 @@ class TestWaitForErrorFile:
                 f.write("")
 
             # File exists, so should succeed despite potential errors
-            process._wait_for_error_file(tmpdir, timeout=10)
+            process._wait_for_error_file(tmpdir, timeout=10, jobname="test")
 
 
 # ============================================================================
@@ -771,6 +771,43 @@ class TestLaunchMapdlProcess:
         call_kwargs = mock_start_proc.call_args[1]
         assert call_kwargs["env"] == env_vars
 
+    @pytest.mark.parametrize("leftover", ["file0.err", "file.err", "file0.err.bak"])
+    def test_launch_mapdl_process_ignores_leftover_err_file(self, tmp_path, leftover):
+        """A ``.err`` file that MAPDL did not write during this launch is not startup."""
+        old = tmp_path / leftover
+        old.write_text("previous run")
+        os.utime(old, (time.time() - 3600, time.time() - 3600))
+        mock_process = Mock(pid=1, stdout=None)
+        mock_process.poll.return_value = None
+        config = create_launch_config(
+            run_location=str(tmp_path), jobname="file", timeout=1
+        )
+
+        with (
+            patch.object(process, "_start_subprocess", return_value=mock_process),
+            pytest.raises(MapdlDidNotStart, match="No error file"),
+        ):
+            process.launch_mapdl_process(config, {})
+
+    def test_launch_mapdl_process_accepts_rewritten_err_file(self, tmp_path):
+        """MAPDL rewriting a leftover ``.err`` file of its jobname confirms startup."""
+        old = tmp_path / "file0.err"
+        old.write_text("previous run")
+        os.utime(old, (time.time() - 3600, time.time() - 3600))
+        mock_process = Mock(pid=1, stdout=None)
+        mock_process.poll.return_value = None
+
+        def start(**kwargs):
+            old.write_text("this run")
+            return mock_process
+
+        config = create_launch_config(
+            run_location=str(tmp_path), jobname="file", timeout=1
+        )
+
+        with patch.object(process, "_start_subprocess", side_effect=start):
+            assert process.launch_mapdl_process(config, {}).pid == 1
+
 
 # ============================================================================
 # Process Info Tests
@@ -888,12 +925,15 @@ class TestPhase4QueueMonitoringEdgeCases:
     def test_wait_for_error_file_found(self):
         """Test detection of MAPDL error file (.err)."""
         with patch("os.path.isdir") as mock_isdir:
-            with patch("os.listdir") as mock_listdir:
+            with (
+                patch("os.listdir") as mock_listdir,
+                patch("os.path.getmtime", return_value=1.0),
+            ):
                 mock_isdir.return_value = True
                 mock_listdir.return_value = ["test.err", "file.txt"]
 
                 # Should find .err file and return
-                process._wait_for_error_file("/tmp/run", timeout=10)
+                process._wait_for_error_file("/tmp/run", timeout=10, jobname="test")
 
                 mock_listdir.assert_called_with("/tmp/run")
 
