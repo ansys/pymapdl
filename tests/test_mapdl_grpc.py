@@ -295,6 +295,26 @@ def test_flush_stored_removes_temp_file_on_failure(tmp_path, failing_step):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_flush_stored_warns_when_temp_file_cannot_be_removed(tmp_path):
+    mock_mapdl = MagicMock(spec=MapdlGrpc)
+    mock_mapdl._stored_commands = ["/PREP7"]
+    mock_mapdl._apdl_log = None
+    mock_mapdl._ignore_errors = True
+    mock_mapdl._log = MagicMock()
+    mock_mapdl._stream_input.return_value = "LINE=       0 done"
+
+    with (
+        patch("tempfile.gettempdir", return_value=str(tmp_path)),
+        patch("ansys.mapdl.core.mapdl_grpc.os.remove", side_effect=PermissionError),
+    ):
+        MapdlGrpc._flush_stored(mock_mapdl)
+
+    tmp_file = mock_mapdl._stream_input.call_args.args[0]
+    mock_mapdl._log.warning.assert_called_once_with(
+        "Unable to remove temporary file %s", tmp_file
+    )
+
+
 class TestCloseProcessPipes:
     """Tests for MapdlGrpc._close_process_pipes."""
 
