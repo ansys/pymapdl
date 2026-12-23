@@ -25,6 +25,7 @@ from collections.abc import Generator
 import os
 from pathlib import Path
 from shutil import get_terminal_size
+import socket
 from sys import platform
 from typing import Any
 from unittest.mock import patch
@@ -218,7 +219,7 @@ if has_dependency("pyvista"):
 from ansys.mapdl.core.errors import MapdlExitedError, MapdlRuntimeError
 from ansys.mapdl.core.examples import vmfiles
 from ansys.mapdl.core.launcher import launch_mapdl
-from ansys.mapdl.core.launcher.config import resolve_start_instance
+from ansys.mapdl.core.launcher.config import resolve_port, resolve_start_instance
 from ansys.mapdl.core.mapdl_core import VALID_DEVICES
 from ansys.mapdl.core.plotting import GraphicsBackend
 
@@ -795,6 +796,15 @@ def mapdl(request, tmpdir_factory):
 
     # don't allow mapdl to exit upon collection unless mapdl is local
     cleanup = START_INSTANCE
+
+    if not START_INSTANCE:
+        # Skip, rather than error, every MAPDL test when nothing listens on the port.
+        ip = os.environ.get("PYMAPDL_IP", "127.0.0.1")
+        port = resolve_port(None)
+        try:
+            socket.create_connection((ip, port), timeout=5).close()
+        except OSError:
+            pytest.skip(f"No MAPDL instance reachable at {ip}:{port}.")
 
     mapdl = launch_mapdl(
         override=True,
