@@ -314,7 +314,7 @@ def check_valid_output(func: Callable[..., Any]) -> Callable[..., Any]:
         if (
             "*** WARNING ***" in output or "*** ERROR ***" in output
         ):  # Error should be caught in mapdl.run.
-            err_type = re.findall(r"*** (.*) ***", output)[0]
+            err_type = re.findall(r"\*\*\* (.*) \*\*\*", output)[0]
             msg = f"Unable to parse because of next {err_type.title()}" + "\n".join(
                 output.splitlines()[-2:]
             )
