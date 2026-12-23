@@ -284,7 +284,7 @@ class PostProcessing:
         --------
         >>> mapdl.post1()
         >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.set
+        >>> mapdl.post_processing.step
         2
         """
         sets = self._mapdl.set("LIST").to_array()
@@ -911,7 +911,14 @@ class PostProcessing:
         """The nodal temperature of the current result.
 
         Equivalent MAPDL command:
-        ``PRNSOL, TEMP``
+
+        * ``PRNSOL, TEMP``
+
+        Returns
+        -------
+        numpy.ndarray
+            Numpy array containing the nodal temperature of the current
+            result.
 
         Notes
         -----
@@ -921,11 +928,13 @@ class PostProcessing:
 
         Elements that are not selected will not contribute to the
         averaged nodal values, and if a node's attached elements are
-        all unselected, the element will report a zero value.
+        all unselected, the node will report a zero value.
 
         Examples
         --------
-        >>> mapdl.post_processing.temperature
+        Return the temperature of the current result.
+
+        >>> mapdl.post_processing.nodal_temperature()
         array([0., 0., 0., ..., 0., 0., 0.])
         """
         return self.nodal_values("TEMP")
@@ -951,7 +960,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -965,13 +974,13 @@ class PostProcessing:
 
         Examples
         --------
-        Plot the nodal temperature for the second result
+        Plot the nodal temperature for the second result.
 
         >>> mapdl.post1()
         >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.temperature()
+        >>> mapdl.post_processing.plot_nodal_temperature()
 
-        Plot off_screen and save a screenshot
+        Plot off screen and save a screenshot.
 
         >>> mapdl.post_processing.plot_nodal_temperature(off_screen=True,
         ...                                              savefig='temp_1_2.png')
@@ -1047,7 +1056,7 @@ class PostProcessing:
     def plot_nodal_displacement(
         self, component="NORM", show_node_numbering=False, **kwargs
     ):
-        """Plot nodal displacement
+        """Plot nodal displacement.
 
         Parameters
         ----------
@@ -1070,7 +1079,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -1111,7 +1120,7 @@ class PostProcessing:
         )
 
     def nodal_rotation(self, component="ALL") -> np.ndarray:
-        """Nodal X, Y, or Z structural rotation
+        """Nodal X, Y, or Z structural rotation.
 
         Equivalent MAPDL commands:
 
@@ -1185,7 +1194,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -1598,7 +1607,14 @@ class PostProcessing:
         """The nodal pressure of the current result.
 
         Equivalent MAPDL command:
-        ``PRNSOL, PRES``
+
+        * ``PRNSOL, PRES``
+
+        Returns
+        -------
+        numpy.ndarray
+            Numpy array containing the nodal pressure of the current
+            result.
 
         Notes
         -----
@@ -1608,11 +1624,13 @@ class PostProcessing:
 
         Elements that are not selected will not contribute to the
         averaged nodal values, and if a node's attached elements are
-        all unselected, the element will report a zero value.
+        all unselected, the node will report a zero value.
 
         Examples
         --------
-        >>> mapdl.post_processing.pressure()
+        Return the pressure of the current result.
+
+        >>> mapdl.post_processing.nodal_pressure()
         array([0., 0., 0., ..., 0., 0., 0.])
         """
         return self.nodal_values("PRES")
@@ -1638,7 +1656,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -1658,7 +1676,7 @@ class PostProcessing:
         >>> mapdl.set(1, 2)
         >>> mapdl.post_processing.plot_nodal_pressure()
 
-        Plot off_screen and save a screenshot
+        Plot off screen and save a screenshot.
 
         >>> mapdl.post_processing.plot_nodal_pressure(off_screen=True,
         ...                                           savefig='temp_1_2.png')
@@ -1680,7 +1698,7 @@ class PostProcessing:
 
         Equivalent MAPDL command:
 
-        * ``PRNSOL, PRES``
+        * ``PRNSOL, VOLT``
 
         Returns
         -------
@@ -1696,13 +1714,13 @@ class PostProcessing:
 
         Elements that are not selected will not contribute to the
         averaged nodal values, and if a node's attached elements are
-        all unselected, the element will report a zero value.
+        all unselected, the node will report a zero value.
 
         Examples
         --------
         Return the voltage of the current result.
 
-        >>> mapdl.post_processing.voltage()
+        >>> mapdl.post_processing.nodal_voltage()
         array([0., 0., 0., ..., 0., 0., 0.])
         """
         return self.nodal_values("VOLT")
@@ -1714,6 +1732,7 @@ class PostProcessing:
         ----------
         show_node_numbering : bool, optional
             Plot the node numbers of surface nodes.
+
         **kwargs : dict, optional
             Keyword arguments passed to :class:`MapdlPlotter
             <ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`.
@@ -1727,7 +1746,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -1769,12 +1788,12 @@ class PostProcessing:
 
         Equivalent MAPDL commands:
 
-        * ``VGET, PARM, NODE, , S, X``
+        * ``*VGET, PARM, NODE, , S, X``
         * ``PRNSOL, S, COMP``
 
         Parameters
         ----------
-        component : str, optional
+        component : str
             Nodal component stress component to retrieve.  Must be
             ``'X'``, ``'Y'``, ``'Z'``, ``'XY'``, ``'YZ'``, or
             ``'XZ'``.
@@ -1787,7 +1806,7 @@ class PostProcessing:
 
         Examples
         --------
-        Nodal stress in the X direction for the first result
+        Nodal stress in the X direction for the first result.
 
         >>> mapdl.post1()
         >>> mapdl.set(1, 1)
@@ -1795,7 +1814,7 @@ class PostProcessing:
             array([0.60024621, 0.61625265, 0.65081825, ...,
                    0.        , 0.        , 0.        ])
 
-        Corresponding nodes
+        Corresponding nodes.
 
         >>> mapdl.mesh.nnum_all
         array([   1,    2,    3, ..., 7215, 7216, 7217], dtype=int32)
@@ -1829,7 +1848,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -1865,9 +1884,9 @@ class PostProcessing:
 
         Parameters
         ----------
-        component : str, optional
-            Nodal component stress component to retrieve.  Must be
-            ``'1'``, ``'2'``, or ``'3'``
+        component : str
+            Nodal principal stress component to retrieve.  Must be
+            ``'1'``, ``'2'``, or ``'3'``.
 
         Returns
         -------
@@ -1902,8 +1921,8 @@ class PostProcessing:
         Parameters
         ----------
         component : str
-            Nodal component stress component to plot.  Must be
-            ``'1'``, ``'2'``, or ``'3'``
+            Nodal principal stress component to plot.  Must be
+            ``'1'``, ``'2'``, or ``'3'``.
         show_node_numbering : bool, optional
             Plot the node numbers of surface nodes.
         **kwargs : dict, optional
@@ -1919,7 +1938,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -1933,7 +1952,7 @@ class PostProcessing:
 
         Examples
         --------
-        Plot the nodal principal stress "1" for the second result set
+        Plot the nodal principal stress "1" for the second result set.
 
         >>> mapdl.post1()
         >>> mapdl.set(1, 2)
@@ -1950,21 +1969,29 @@ class PostProcessing:
     def nodal_stress_intensity(self) -> np.ndarray:
         """The nodal stress intensity of the current result.
 
-        Equivalent MAPDL command: ``PRNSOL, S, PRIN``
+        Equivalent MAPDL command:
+
+        * ``PRNSOL, S, PRIN``
+
+        Returns
+        -------
+        numpy.ndarray
+            Numpy array containing the nodal stress intensity of the
+            current result.
 
         Notes
         -----
         The nodal results are averaged across all selected elements.
         Not all nodes will contain valid results (e.g. midside nodes),
-        and those nodes will report a zero stress.
+        and those nodes will report a zero value.
 
         Elements that are not selected will not contribute to the
         averaged nodal values, and if a node's attached elements are
-        all unselected, the element will report a zero stress value.
+        all unselected, the node will report a zero value.
 
         Examples
         --------
-        Stress intensity for result 2
+        Stress intensity for result 2.
 
         >>> mapdl.post1()
         >>> mapdl.set(1, 2)
@@ -1995,7 +2022,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -2009,16 +2036,16 @@ class PostProcessing:
 
         Examples
         --------
-        Plot the equivalent stress for the second result
+        Plot the stress intensity for the second result.
 
         >>> mapdl.post1()
         >>> mapdl.set(1, 2)
         >>> mapdl.post_processing.plot_nodal_stress_intensity()
 
-        Plot off_screen and save a screenshot
+        Plot off screen and save a screenshot.
 
         >>> mapdl.post_processing.plot_nodal_stress_intensity(off_screen=True,
-                                                              savefig='seqv_00.png')
+        ...                                                   savefig='seqv_00.png')
 
         Subselect a single result type and plot those stress results.
 
@@ -2034,7 +2061,9 @@ class PostProcessing:
     def nodal_eqv_stress(self) -> np.ndarray:
         """The nodal equivalent stress of the current result.
 
-        Equivalent MAPDL command: ``PRNSOL, S, PRIN``
+        Equivalent MAPDL command:
+
+        * ``PRNSOL, S, PRIN``
 
         Returns
         -------
@@ -2046,19 +2075,21 @@ class PostProcessing:
         -----
         The nodal results are averaged across all selected elements.
         Not all nodes will contain valid results (e.g. midside nodes),
-        and those nodes will report a zero stress.
+        and those nodes will report a zero value.
 
         Elements that are not selected will not contribute to the
         averaged nodal values, and if a node's attached elements are
-        all unselected, the element will report a zero stress value.
+        all unselected, the node will report a zero value.
 
         Examples
         --------
+        Equivalent stress for the current result.
+
         >>> mapdl.post_processing.nodal_eqv_stress()
         array([15488.84357602, 16434.95432337, 15683.2334295 , ...,
                    0.        ,     0.        ,     0.        ])
 
-        Stress from result 2
+        Stress from result 2.
 
         >>> mapdl.post1()
         >>> mapdl.set(1, 2)
@@ -2089,7 +2120,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -2103,16 +2134,16 @@ class PostProcessing:
 
         Examples
         --------
-        Plot the equivalent stress for the second result
+        Plot the equivalent stress for the second result.
 
         >>> mapdl.post1()
         >>> mapdl.set(1, 2)
         >>> mapdl.post_processing.plot_nodal_eqv_stress()
 
-        Plot off_screen and save a screenshot
+        Plot off screen and save a screenshot.
 
         >>> mapdl.post_processing.plot_nodal_eqv_stress(off_screen=True,
-                                                        savefig='seqv_00.png')
+        ...                                             savefig='seqv_00.png')
 
         Subselect a single result type and plot those stress results.
 
@@ -2126,28 +2157,30 @@ class PostProcessing:
         )
 
     def nodal_total_component_strain(self, component) -> np.ndarray:
-        """Total nodal component strain
+        """Total nodal component strain.
 
         Includes elastic, plastic, and creep strain.
 
         Equivalent MAPDL commands:
 
         * ``*VGET, PARM, NODE, , EPTO, X``
+        * ``PRNSOL, EPTO, COMP``
 
         Parameters
         ----------
-        component : str, optional
+        component : str
             Component to retrieve.  Must be ``'X'``, ``'Y'``, ``'Z'``,
             ``'XY'``, ``'YZ'``, or ``'XZ'``.
 
         Returns
         -------
         numpy.ndarray
-            Array containing the total nodal component strain.
+            Numpy array containing the total nodal component strain
+            for the specified ``component``.
 
         Examples
         --------
-        Total component strain in the X direction for the first result
+        Total component strain in the X direction for the first result.
 
         >>> mapdl.post1()
         >>> mapdl.set(1, 1)
@@ -2155,7 +2188,7 @@ class PostProcessing:
             array([0.60024621, 0.61625265, 0.65081825, ...,
                    0.        , 0.        , 0.        ])
 
-        Corresponding nodes
+        Corresponding nodes.
 
         >>> mapdl.mesh.nnum_all
         array([   1,    2,    3, ..., 7215, 7216, 7217], dtype=int32)
@@ -2166,15 +2199,15 @@ class PostProcessing:
     def plot_nodal_total_component_strain(
         self, component, show_node_numbering=False, **kwargs
     ):
-        """Plot nodal total component starin.
+        """Plot nodal total component strain.
 
         Includes elastic, plastic, and creep strain.
 
         Parameters
         ----------
-        component : str, optional
-            Component to retrieve.  Must be ``'X'``, ``'Y'``, ``'Z'``,
-            ``'XY'``, ``'YZ'``, or ``'XZ'``.
+        component : str
+            Nodal total component to plot.  Must be ``'X'``,
+            ``'Y'``, ``'Z'``, ``'XY'``, ``'YZ'``, or ``'XZ'``.
 
         show_node_numbering : bool, optional
             Plot the node numbers of surface nodes.
@@ -2192,7 +2225,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -2222,24 +2255,26 @@ class PostProcessing:
         )
 
     def nodal_total_principal_strain(self, component) -> np.ndarray:
-        """Total nodal principal total strain.
+        """Total nodal principal strain.
 
         Includes elastic, plastic, and creep strain.
 
-        Equivalent MAPDL command:
+        Equivalent MAPDL commands:
 
-        * ``*VGET,PARM,NODE,,EPTO,1``
+        * ``*VGET, PARM, NODE, , EPTO, 1``
+        * ``PRNSOL, EPTO, PRIN``
 
         Parameters
         ----------
-        component : str, optional
+        component : str
             Component to retrieve.  Must be ``'1'``, ``'2'``, or
-            ``'3'``
+            ``'3'``.
 
         Returns
         -------
         numpy.ndarray
-            Numpy array total nodal principal total strain.
+            Numpy array containing the total nodal principal strain
+            for the specified ``component``.
 
         Examples
         --------
@@ -2272,7 +2307,7 @@ class PostProcessing:
         ----------
         component : str
             Nodal principal strain component to plot.  Must be
-            ``'1'``, ``'2'``, or ``'3'``
+            ``'1'``, ``'2'``, or ``'3'``.
 
         show_node_numbering : bool, optional
             Plot the node numbers of surface nodes.
@@ -2290,7 +2325,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -2304,12 +2339,11 @@ class PostProcessing:
 
         Examples
         --------
-        Plot the principal nodal strain in the S1 direction for the
-        first result.
+        Plot the nodal principal strain "1" for the second result set.
 
         >>> mapdl.post1()
-        >>> mapdl.set(1, 1)
-        >>> mapdl.post_processing.nodal_total_principal_strain('1')
+        >>> mapdl.set(1, 2)
+        >>> mapdl.post_processing.plot_nodal_total_principal_strain('1')
         """
         disp = self.nodal_total_principal_strain(component)
         kwargs.setdefault(
@@ -2327,19 +2361,25 @@ class PostProcessing:
 
         * ``PRNSOL, EPTO, PRIN``
 
+        Returns
+        -------
+        numpy.ndarray
+            Numpy array containing the total nodal strain intensity
+            of the current result.
+
         Notes
         -----
         The nodal results are averaged across all selected elements.
         Not all nodes will contain valid results (e.g. midside nodes),
-        and those nodes will report a zero stress.
+        and those nodes will report a zero value.
 
         Elements that are not selected will not contribute to the
         averaged nodal values, and if a node's attached elements are
-        all unselected, the element will report a zero stress value.
+        all unselected, the node will report a zero value.
 
         Examples
         --------
-        Total strain intensity for result 2
+        Total strain intensity for result 2.
 
         >>> mapdl.post1()
         >>> mapdl.set(1, 2)
@@ -2370,7 +2410,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -2384,18 +2424,16 @@ class PostProcessing:
 
         Examples
         --------
-        Plot the total strain intensity for the second result
+        Plot the total strain intensity for the second result.
 
         >>> mapdl.post1()
         >>> mapdl.set(1, 2)
         >>> mapdl.post_processing.plot_nodal_total_strain_intensity()
 
-        Plot off_screen and save a screenshot
+        Plot off screen and save a screenshot.
 
-        >>> mapdl.post_processing.plot_nodal_total_strain_intensity(
-        ...     off_screen=True,
-        ...     savefig='seqv_00.png'
-        ...     )
+        >>> mapdl.post_processing.plot_nodal_total_strain_intensity(off_screen=True,
+        ...                                                         savefig='seqv_00.png')
 
         Subselect a single result type and plot those strain results.
 
@@ -2415,15 +2453,21 @@ class PostProcessing:
 
         * ``PRNSOL, EPTO, PRIN``
 
+        Returns
+        -------
+        numpy.ndarray
+            Numpy array containing the total nodal equivalent strain
+            of the current result.
+
         Notes
         -----
         The nodal results are averaged across all selected elements.
         Not all nodes will contain valid results (e.g. midside nodes),
-        and those nodes will report a zero stress.
+        and those nodes will report a zero value.
 
         Elements that are not selected will not contribute to the
         averaged nodal values, and if a node's attached elements are
-        all unselected, the element will report a zero stress value.
+        all unselected, the node will report a zero value.
 
         Examples
         --------
@@ -2464,7 +2508,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -2503,11 +2547,12 @@ class PostProcessing:
         )
 
     def nodal_elastic_component_strain(self, component) -> np.ndarray:
-        """Elastic nodal component strain
+        """Elastic nodal component strain.
 
-        Equivalent MAPDL command:
+        Equivalent MAPDL commands:
 
-        * ``PRNSOL,EPEL,PRIN``
+        * ``*VGET, PARM, NODE, , EPEL, X``
+        * ``PRNSOL, EPEL, COMP``
 
         Parameters
         ----------
@@ -2515,9 +2560,15 @@ class PostProcessing:
             Component to retrieve.  Must be ``'X'``, ``'Y'``, ``'Z'``,
             ``'XY'``, ``'YZ'``, or ``'XZ'``.
 
+        Returns
+        -------
+        numpy.ndarray
+            Numpy array containing the elastic nodal component strain
+            for the specified ``component``.
+
         Examples
         --------
-        Elastic component strain in the X direction for the first result
+        Elastic component strain in the X direction for the first result.
 
         >>> mapdl.post1()
         >>> mapdl.set(1, 1)
@@ -2525,7 +2576,7 @@ class PostProcessing:
             array([0.60024621, 0.61625265, 0.65081825, ...,
                    0.        , 0.        , 0.        ])
 
-        Corresponding nodes
+        Corresponding nodes.
 
         >>> mapdl.mesh.nnum_all
         array([   1,    2,    3, ..., 7215, 7216, 7217], dtype=int32)
@@ -2560,7 +2611,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -2574,11 +2625,11 @@ class PostProcessing:
 
         Examples
         --------
-        Plot the nodal elastic principal strain "1" for the second result set.
+        Plot the nodal elastic component strain "X" for the second result set.
 
         >>> mapdl.post1()
         >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.plot_nodal_elastic_component_strain('1')
+        >>> mapdl.post_processing.plot_nodal_elastic_component_strain('X')
         """
         disp = self.nodal_elastic_component_strain(component)
         kwargs.setdefault(
@@ -2590,27 +2641,28 @@ class PostProcessing:
         )
 
     def nodal_elastic_principal_strain(self, component) -> np.ndarray:
-        """Nodal elastic principal elastic strain.
+        """Elastic nodal principal strain.
 
         Equivalent MAPDL commands:
 
         * ``*VGET, PARM, NODE, , EPEL, 1``
+        * ``PRNSOL, EPEL, PRIN``
 
         Parameters
         ----------
-        component : str, optional
+        component : str
             Component to retrieve.  Must be ``'1'``, ``'2'``, or
             ``'3'``.
 
         Returns
         -------
         numpy.ndarray
-            Numpy array of nodal elastic principal elastic strain.
+            Numpy array containing the elastic nodal principal strain
+            for the specified ``component``.
 
         Examples
         --------
-        Principal nodal strain in the ``S1`` direction for the first
-        result.
+        Principal nodal strain in the S1 direction for the first result.
 
         >>> mapdl.post1()
         >>> mapdl.set(1, 1)
@@ -2637,7 +2689,7 @@ class PostProcessing:
         ----------
         component : str
             Nodal principal strain component to plot.  Must be
-            ``'1'``, ``'2'``, or ``'3'``
+            ``'1'``, ``'2'``, or ``'3'``.
 
         show_node_numbering : bool, optional
             Plot the node numbers of surface nodes.
@@ -2655,7 +2707,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -2694,7 +2746,8 @@ class PostProcessing:
         Returns
         -------
         numpy.ndarray
-            The elastic nodal strain intensity of the current result.
+            Numpy array containing the elastic nodal strain intensity
+            of the current result.
 
         Notes
         -----
@@ -2704,11 +2757,11 @@ class PostProcessing:
 
         Elements that are not selected will not contribute to the
         averaged nodal values, and if a node's attached elements are
-        all unselected, the element will report a zero value.
+        all unselected, the node will report a zero value.
 
         Examples
         --------
-        Return the elastic strain intensity for result 2.
+        Elastic strain intensity for result 2.
 
         >>> mapdl.post1()
         >>> mapdl.set(1, 2)
@@ -2739,7 +2792,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -2759,7 +2812,7 @@ class PostProcessing:
         >>> mapdl.set(1, 2)
         >>> mapdl.post_processing.plot_nodal_elastic_strain_intensity()
 
-        Plot off_screen and save a screenshot.
+        Plot off screen and save a screenshot.
 
         >>> mapdl.post_processing.plot_nodal_elastic_strain_intensity(off_screen=True,
         ...                                                           savefig='seqv_00.png')
@@ -2781,7 +2834,14 @@ class PostProcessing:
         """The elastic nodal equivalent strain of the current result.
 
         Equivalent MAPDL command:
-        ``PRNSOL, EPEL, PRIN``
+
+        * ``PRNSOL, EPEL, PRIN``
+
+        Returns
+        -------
+        numpy.ndarray
+            Numpy array containing the elastic nodal equivalent strain
+            of the current result.
 
         Notes
         -----
@@ -2791,7 +2851,7 @@ class PostProcessing:
 
         Elements that are not selected will not contribute to the
         averaged nodal values, and if a node's attached elements are
-        all unselected, the element will report a zero value.
+        all unselected, the node will report a zero value.
 
         Examples
         --------
@@ -2832,7 +2892,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -2873,20 +2933,22 @@ class PostProcessing:
     def nodal_plastic_component_strain(self, component) -> np.ndarray:
         """Plastic nodal component strain.
 
-        Equivalent MAPDL command:
+        Equivalent MAPDL commands:
 
-        * ``PRNSOL, EPPL, PRIN``
+        * ``*VGET, PARM, NODE, , EPPL, X``
+        * ``PRNSOL, EPPL, COMP``
 
         Parameters
         ----------
-        component : str, optional
+        component : str
             Component to retrieve.  Must be ``'X'``, ``'Y'``, ``'Z'``,
             ``'XY'``, ``'YZ'``, or ``'XZ'``.
 
         Returns
         -------
         numpy.ndarray
-            Numpy array of the plastic nodal component strain.
+            Numpy array containing the plastic nodal component strain
+            for the specified ``component``.
 
         Examples
         --------
@@ -2933,7 +2995,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -2947,11 +3009,11 @@ class PostProcessing:
 
         Examples
         --------
-        Plot the nodal plastic principal strain "1" for the second result set.
+        Plot the nodal plastic component strain "X" for the second result set.
 
         >>> mapdl.post1()
         >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.plot_nodal_plastic_component_strain('1')
+        >>> mapdl.post_processing.plot_nodal_plastic_component_strain('X')
         """
         disp = self.nodal_plastic_component_strain(component)
         kwargs.setdefault(
@@ -2963,17 +3025,24 @@ class PostProcessing:
         )
 
     def nodal_plastic_principal_strain(self, component) -> np.ndarray:
-        """Nodal plastic principal plastic strain.
+        """Plastic nodal principal strain.
 
         Equivalent MAPDL commands:
 
         * ``*VGET, PARM, NODE, , EPPL, 1``
+        * ``PRNSOL, EPPL, PRIN``
 
         Parameters
         ----------
-        component : str, optional
+        component : str
             Component to retrieve.  Must be ``'1'``, ``'2'``, or
-            ``'3'``
+            ``'3'``.
+
+        Returns
+        -------
+        numpy.ndarray
+            Numpy array containing the plastic nodal principal strain
+            for the specified ``component``.
 
         Examples
         --------
@@ -2985,7 +3054,7 @@ class PostProcessing:
             array([0.60024621, 0.61625265, 0.65081825, ...,
                    0.        , 0.        , 0.        ])
 
-        Corresponding nodes
+        Corresponding nodes.
 
         >>> mapdl.mesh.nnum_all
         array([   1,    2,    3, ..., 7215, 7216, 7217], dtype=int32)
@@ -3004,7 +3073,7 @@ class PostProcessing:
         ----------
         component : str
             Nodal principal strain component to plot.  Must be
-            ``'1'``, ``'2'``, or ``'3'``
+            ``'1'``, ``'2'``, or ``'3'``.
 
         show_node_numbering : bool, optional
             Plot the node numbers of surface nodes.
@@ -3022,7 +3091,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -3072,7 +3141,7 @@ class PostProcessing:
 
         Elements that are not selected will not contribute to the
         averaged nodal values, and if a node's attached elements are
-        all unselected, the element will report a zero value.
+        all unselected, the node will report a zero value.
 
         Examples
         --------
@@ -3107,7 +3176,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -3121,13 +3190,13 @@ class PostProcessing:
 
         Examples
         --------
-        Plot the plastic strain intensity for the second result
+        Plot the plastic strain intensity for the second result.
 
         >>> mapdl.post1()
         >>> mapdl.set(1, 2)
         >>> mapdl.post_processing.plot_nodal_plastic_strain_intensity()
 
-        Plot off_screen and save a screenshot
+        Plot off screen and save a screenshot.
 
         >>> mapdl.post_processing.plot_nodal_plastic_strain_intensity(off_screen=True,
         ...                                                           savefig='seqv_00.png')
@@ -3166,17 +3235,17 @@ class PostProcessing:
 
         Elements that are not selected will not contribute to the
         averaged nodal values, and if a node's attached elements are
-        all unselected, the element will report a zero value.
+        all unselected, the node will report a zero value.
 
         Examples
         --------
-        Plastic equivalent strain for the current result
+        Plastic equivalent strain for the current result.
 
         >>> mapdl.post_processing.nodal_plastic_eqv_strain()
         array([15488.84357602, 16434.95432337, 15683.2334295 , ...,
                    0.        ,     0.        ,     0.        ])
 
-        Strain from result 2
+        Strain from result 2.
 
         >>> mapdl.post1()
         >>> mapdl.set(1, 2)
@@ -3207,7 +3276,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -3227,7 +3296,7 @@ class PostProcessing:
         >>> mapdl.set(1, 2)
         >>> mapdl.post_processing.plot_nodal_plastic_eqv_strain()
 
-        Plot off_screen and save a screenshot.
+        Plot off screen and save a screenshot.
 
         >>> mapdl.post_processing.plot_nodal_plastic_eqv_strain(off_screen=True,
         ...                                                     savefig='seqv_00.png')
@@ -3246,11 +3315,12 @@ class PostProcessing:
         )
 
     def nodal_thermal_component_strain(self, component) -> np.ndarray:
-        """Thermal nodal component strain
+        """Thermal nodal component strain.
 
-        Equivalent MAPDL command:
+        Equivalent MAPDL commands:
 
-        * ``PRNSOL, EPTH, PRIN``
+        * ``*VGET, PARM, NODE, , EPTH, X``
+        * ``PRNSOL, EPTH, COMP``
 
         Parameters
         ----------
@@ -3309,7 +3379,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -3323,11 +3393,11 @@ class PostProcessing:
 
         Examples
         --------
-        Plot the nodal thermal principal strain "1" for the second result set.
+        Plot the nodal thermal component strain "X" for the second result set.
 
         >>> mapdl.post1()
         >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.plot_nodal_thermal_component_strain('1')
+        >>> mapdl.post_processing.plot_nodal_thermal_component_strain('X')
         """
         disp = self.nodal_thermal_component_strain(component)
         kwargs.setdefault(
@@ -3339,11 +3409,12 @@ class PostProcessing:
         )
 
     def nodal_thermal_principal_strain(self, component) -> np.ndarray:
-        """Nodal thermal principal thermal strain.
+        """Thermal nodal principal strain.
 
         Equivalent MAPDL commands:
 
-        * ``*VGET,PARM,NODE,,EPTH,1``
+        * ``*VGET, PARM, NODE, , EPTH, 1``
+        * ``PRNSOL, EPTH, PRIN``
 
         Parameters
         ----------
@@ -3354,8 +3425,8 @@ class PostProcessing:
         Returns
         -------
         numpy.ndarray
-            Numpy array containing the nodal thermal principal thermal
-            strain for the specified ``component``.
+            Numpy array containing the thermal nodal principal strain
+            for the specified ``component``.
 
         Examples
         --------
@@ -3386,7 +3457,7 @@ class PostProcessing:
         ----------
         component : str
             Nodal principal strain component to plot.  Must be
-            ``'1'``, ``'2'``, or ``'3'``
+            ``'1'``, ``'2'``, or ``'3'``.
 
         show_node_numbering : bool, optional
             Plot the node numbers of surface nodes.
@@ -3404,7 +3475,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -3438,7 +3509,7 @@ class PostProcessing:
 
         Equivalent MAPDL command:
 
-        * ``PRNSOL, EPTH, INT``
+        * ``PRNSOL, EPTH, PRIN``
 
         Returns
         -------
@@ -3454,11 +3525,11 @@ class PostProcessing:
 
         Elements that are not selected will not contribute to the
         averaged nodal values, and if a node's attached elements are
-        all unselected, the element will report a zero value.
+        all unselected, the node will report a zero value.
 
         Examples
         --------
-        Thermal strain intensity for result 2
+        Thermal strain intensity for result 2.
 
         >>> mapdl.post1()
         >>> mapdl.set(1, 2)
@@ -3474,7 +3545,7 @@ class PostProcessing:
         Parameters
         ----------
         show_node_numbering : bool, optional
-            Plot the node numbers of surface nodes. Defaults to False
+            Plot the node numbers of surface nodes.
 
         **kwargs : dict, optional
             Keyword arguments passed to :class:`MapdlPlotter
@@ -3489,7 +3560,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -3509,7 +3580,7 @@ class PostProcessing:
         >>> mapdl.set(1, 2)
         >>> mapdl.post_processing.plot_nodal_thermal_strain_intensity()
 
-        Plot off_screen and save a screenshot.
+        Plot off screen and save a screenshot.
 
         >>> mapdl.post_processing.plot_nodal_thermal_strain_intensity(off_screen=True,
         ...                                                           savefig='seqv_00.png')
@@ -3548,7 +3619,7 @@ class PostProcessing:
 
         Elements that are not selected will not contribute to the
         averaged nodal values, and if a node's attached elements are
-        all unselected, the element will report a zero value.
+        all unselected, the node will report a zero value.
 
         Examples
         --------
@@ -3589,7 +3660,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -3609,7 +3680,7 @@ class PostProcessing:
         >>> mapdl.set(1, 2)
         >>> mapdl.post_processing.plot_nodal_thermal_eqv_strain()
 
-        Plot off_screen and save a screenshot.
+        Plot off screen and save a screenshot.
 
         >>> mapdl.post_processing.plot_nodal_thermal_eqv_strain(off_screen=True,
         ...                                                     savefig='seqv_00.png')
@@ -3637,18 +3708,18 @@ class PostProcessing:
         Returns
         -------
         numpy.ndarray
-            Numpy array containing the thermal nodal equivalent strain
+            Numpy array containing the nodal contact friction stress
             of the current result.
 
         Examples
         --------
-        Thermal equivalent strain for the current result.
+        Contact friction stress for the current result.
 
         >>> mapdl.post_processing.nodal_contact_friction_stress()
         array([15488.84357602, 16434.95432337, 15683.2334295 , ...,
                    0.        ,     0.        ,     0.        ])
 
-        Strain from result 2.
+        Stress from result 2.
 
         >>> mapdl.post1()
         >>> mapdl.set(1, 2)
@@ -3679,7 +3750,7 @@ class PostProcessing:
             Only returned when ``return_cpos`` is ``True``.
 
         pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is shown yet, so
+            PyVista Plotter. In this case, the plotter is not shown yet, so
             you can still edit it using PyVista Plotter methods.
             Only when ``return_plotter`` kwarg is ``True``.
 
@@ -3699,12 +3770,12 @@ class PostProcessing:
         >>> mapdl.set(1, 2)
         >>> mapdl.post_processing.plot_nodal_contact_friction_stress()
 
-        Plot off_screen and save a screenshot.
+        Plot off screen and save a screenshot.
 
         >>> mapdl.post_processing.plot_nodal_contact_friction_stress(off_screen=True,
         ...                                                          savefig='seqv_00.png')
 
-        Subselect a single result type and plot those strain results.
+        Subselect a single result type and plot those stress results.
 
         >>> mapdl.esel('S', 'TYPE', vmin=1)
         >>> mapdl.post_processing.plot_nodal_contact_friction_stress(smooth_shading=True)
