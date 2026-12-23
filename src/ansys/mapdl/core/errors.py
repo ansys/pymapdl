@@ -585,11 +585,6 @@ def protect_grpc(func: Callable) -> Callable:
                     reason = ""
                     suggestion = ""
 
-                    # Every try to reconnecto to MAPDL failed
-                    # So let's avoid execution from now on.
-                    # The above exception should not break the channel.
-                    mapdl._exited = True
-
                     if error.code() == grpc.StatusCode.UNAVAILABLE:
                         # Very likely the MAPDL server has died.
                         suggestion = _build_unavailable_suggestion(mapdl)
@@ -860,6 +855,7 @@ def handle_generic_grpc_error(
 
         # Making sure we do not keep executing gRPC calls.
         # Must close unfinished processes
+        mapdl._exited = True
         mapdl.exit()
         raise MapdlExitedError(msg)
 
