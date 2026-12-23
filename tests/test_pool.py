@@ -397,6 +397,33 @@ class TestMapdlPool:
 
         assert overlaps[0] == 0, f"{overlaps[0]} tasks shared an instance"
 
+    def test_map_without_iterable_locks_each_instance(self, fake_pool):
+        pool = fake_pool
+        seen = []
+
+        def use(mapdl):
+            seen.append(mapdl.locked)
+
+        pool.map(use, progress_bar=False, wait=True)
+
+        assert seen == [True] * len(pool)
+        assert not any(each.locked for each in pool._instances)
+
+    def test_map_without_iterable_waits_for_held_instance(self, fake_pool):
+        pool = fake_pool
+        ran_on = []
+
+        with pool.next() as held:
+            pool.map(lambda m: ran_on.append(m), progress_bar=False, wait=False)
+            time.sleep(0.2)
+            assert held not in ran_on
+            assert held.locked
+
+        deadline = time.time() + 5
+        while len(ran_on) < len(pool) and time.time() < deadline:
+            time.sleep(0.01)
+        assert held in ran_on
+
     def test_exit_during_respawn_does_not_orphan_instance(self, fake_pool):
         pool = fake_pool
         launch_started = threading.Event()

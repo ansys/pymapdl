@@ -532,8 +532,18 @@ class MapdlPool:
 
         # monitor thread
         @threaded_daemon
-        def func_wrapper(obj, func, timeout, args=None):
+        def func_wrapper(obj, func, timeout, args=None, claim=False):
             """Expect obj to be an instance of Mapdl"""
+            # Wait for this instance to be free, then lock it, so ``next()`` cannot share it.
+            while claim:
+                with self._claim_lock:
+                    if not obj.locked:
+                        obj.locked = True
+                        break
+                if obj._exited:
+                    return
+                time.sleep(0.01)
+
             complete = [False]
 
             # execution thread.
@@ -588,7 +598,7 @@ class MapdlPool:
             # simply apply to all
             for instance in self._instances:
                 if instance:
-                    threads.append(func_wrapper(instance, func, timeout))
+                    threads.append(func_wrapper(instance, func, timeout, claim=True))
 
             # wait for all threads to complete
             if wait:
