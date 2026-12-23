@@ -241,6 +241,22 @@ def test__check_license_file_iterator(tmpdir, license_checker):
     )
 
 
+def test__check_license_file_iterator_does_not_busy_wait():
+    calls = 0
+
+    def empty_log():
+        nonlocal calls
+        while True:
+            calls += 1
+            yield ""
+
+    checker = licensing.LicenseChecker()
+    with pytest.raises(TimeoutError):
+        checker._check_license_file_iterator(empty_log(), "lic.log", timeout=0.5)
+
+    assert calls <= 50
+
+
 def test_stop(license_checker):
     license_checker.stop = True
     assert license_checker._stop
