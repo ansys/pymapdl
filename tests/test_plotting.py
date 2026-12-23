@@ -571,6 +571,23 @@ def test_bc_bc_labels(mapdl, boundary_conditions_example, verify_image_cache):
         mapdl.nplot(plot_bc=True, bc_labels=["UX", {"not": "valid"}])
 
 
+def test_bc_legend_keeps_non_bc_labels():
+    import pyvista as pv
+
+    pl = MapdlPlotter(off_screen=True)
+    pl.scene.add_mesh(pv.Sphere(), label="Frame")
+
+    mapdl = MagicMock()
+    mapdl.mesh.nodes = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+    mapdl.mesh.nnum = np.array([1, 2])
+    mapdl.get_nodal_constrains.return_value = np.array([[1, 0.0, 0.0]])
+
+    pl.bc_nodes_plot(mapdl, ["UX"], plot_bc_legend=True)
+
+    legend = [value[1] for value in pl.scene.renderer._labels.values()]
+    assert legend == ["UX", "Frame"]
+
+
 def test_all_same_values(mapdl, boundary_conditions_example):
     """Test the BC glyph size when all the BC have same magnitude."""
     mapdl.nsel("all")
