@@ -3519,7 +3519,7 @@ def test_timeout_when_exiting(mapdl, is_exited):
         ):
             mock_exit_mapdl.return_value = None  # Avoid exiting
             mock_is_alive.return_value = False
-            mock_connect.return_value = None  # patched to avoid timeout
+            mock_connect.return_value = True  # reconnect succeeds, so retries go on
             mock_cmdrequest.side_effect = raise_exception
             mock_handle.side_effect = handle_generic_grpc_error
 
