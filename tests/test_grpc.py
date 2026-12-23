@@ -942,7 +942,7 @@ def test_generic_grpc_exception(monkeypatch, grpc_channel):
 
 
 def test_failing_ctrl_does_not_recurse_through_is_alive(monkeypatch, grpc_channel):
-    """A failing 'Ctrl' retries 'N_ATTEMPTS' times, then marks MAPDL exited.
+    """A failing 'Ctrl' whose reconnect fails stops retrying and marks MAPDL exited.
 
     Regression: 'protect_grpc' calls 'is_alive' on retry, which used to call the
     protected '_ctrl' again, nesting retries until 'RecursionError'.
@@ -962,8 +962,8 @@ def test_failing_ctrl_does_not_recurse_through_is_alive(monkeypatch, grpc_channe
         mapdl._ctrl("VERSION")
 
     assert mapdl._exited
-    # 1 + N_ATTEMPTS '_ctrl' calls, plus one 'is_alive' probe per retry.
-    assert stub.Ctrl.call_count == 2 * errors.N_ATTEMPTS + 1
+    # One '_ctrl' call and one 'is_alive' probe; the failed reconnect ends the retries.
+    assert stub.Ctrl.call_count == 2
 
 
 def test_is_alive_falls_back_to_command_on_ctrl_unimplemented(
