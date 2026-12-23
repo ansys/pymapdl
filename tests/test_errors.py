@@ -897,3 +897,27 @@ class TestWaitForProcessExit:
         finally:
             process.kill()
             process.wait()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        errors.MapdlDidNotStart("MAPDL failed to start", notes="note", stderr="err"),
+        errors.PortAlreadyInUse(50052),
+        errors.NotAvailableLicenses("No licenses"),
+    ],
+)
+def test_startup_errors_point_at_doctor(error):
+    assert str(error).endswith(errors.DOCTOR_HINT)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        MapdlRuntimeError("Something failed"),
+        MapdlExitedError(),
+        MapdlConnectionError("Lost connection"),
+    ],
+)
+def test_runtime_errors_do_not_point_at_doctor(error):
+    assert "pymapdl doctor" not in str(error)
