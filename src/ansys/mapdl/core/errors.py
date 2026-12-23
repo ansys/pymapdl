@@ -860,7 +860,9 @@ def handle_generic_grpc_error(
             msg = f"{msg}\n{error_file_tail}"
 
         # Making sure we do not keep executing gRPC calls.
-        # Must close unfinished processes
+        # Marked exited first so 'exit' does not send cleanup commands that
+        # fail and land back here.
+        mapdl._exited = True
         mapdl.exit()
         raise MapdlExitedError(msg)
 

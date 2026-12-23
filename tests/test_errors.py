@@ -498,6 +498,32 @@ def test_protect_grpc_does_not_resend_a_command(method):
     assert mock_mapdl._exited is False
 
 
+def test_handle_generic_grpc_error_marks_exited_before_exit():
+    """When MAPDL is dead, 'exit' runs with the instance already marked exited,
+    so its cleanup commands cannot fail back into this handler forever."""
+    mock_mapdl = MagicMock(spec=MapdlGrpc)
+    mock_mapdl._exited = False
+    mock_mapdl.is_alive = False
+    mock_mapdl._path = ""
+    mock_mapdl.ip = "127.0.0.1"
+    mock_mapdl.port = 50052
+    exited_on_exit = []
+    mock_mapdl.exit.side_effect = lambda: exited_on_exit.append(mock_mapdl._exited)
+
+    with (
+        patch("ansys.mapdl.core.errors._get_error_file_tail", return_value=""),
+        pytest.raises(MapdlExitedError),
+    ):
+        errors.handle_generic_grpc_error(
+            _FakeRpcError(grpc.StatusCode.UNAVAILABLE, "dead"),
+            MapdlGrpc._send_command,
+            (mock_mapdl, "/PREP7"),
+            {},
+        )
+
+    assert exited_on_exit == [True]
+
+
 # The error that Ansys Student writes to 'file.err' before aborting when a mesh
 # exceeds its node limit. PyMAPDL only sees the gRPC connection closing.
 NODE_LIMIT_ERROR = (
