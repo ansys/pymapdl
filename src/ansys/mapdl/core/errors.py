@@ -457,9 +457,9 @@ def protect_grpc(func: Callable) -> Callable:
                 old_handler = signal.signal(signal.SIGINT, handler)
 
         # Capture gRPC exceptions
-        n_attempts = kwargs.get("n_attempts", N_ATTEMPTS)
-        initial_backoff = kwargs.get("initial_backoff", INITIAL_BACKOFF)
-        multiplier_backoff = kwargs.get("multiplier_backoff", MULTIPLIER_BACKOFF)
+        n_attempts = kwargs.pop("n_attempts", N_ATTEMPTS)
+        initial_backoff = kwargs.pop("initial_backoff", INITIAL_BACKOFF)
+        multiplier_backoff = kwargs.pop("multiplier_backoff", MULTIPLIER_BACKOFF)
 
         i_attemps = 0
 
