@@ -109,6 +109,14 @@ class TestElementValuesUsesGetEtable:
         mapdl_mock.get_etable.assert_called_once_with("U", "Y", "AVG", mute=True)
 
 
+def test_nodal_total_strain_intensity_reads_total_strain():
+    post = PostProcessing(MagicMock(spec=MapdlBase))
+    with patch.object(PostProcessing, "nodal_values") as nodal_values:
+        post.nodal_total_strain_intensity()
+
+    nodal_values.assert_called_once_with("EPTO", "INT")
+
+
 def test_element_values_filters_sparse_element_selection(mapdl, solved_box):
     mapdl.post1()
     mapdl.set(1, 1)
