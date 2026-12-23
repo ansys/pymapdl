@@ -262,6 +262,12 @@ def test_boundary_conditions_listing_output_long_invalid_number():
     assert output.to_list() == [["2", "TEMP", "1.0"]]
 
 
+def test_boundary_conditions_listing_output_get_columns_without_data():
+    output = BoundaryConditionsListingOutput("LIST CONSTRAINTS\nNO DATA")
+
+    assert output.get_columns() is None
+
+
 @pytest.mark.parametrize("func", LIST_OF_INQUIRE_FUNCTIONS)
 def test_inquire_functions(mapdl, cleared, func):
     func_ = getattr(mapdl, func)

@@ -22,6 +22,7 @@
 
 import gc
 import io
+import os
 import subprocess
 import threading
 import time
@@ -135,6 +136,25 @@ def test_distributed_result_file_does_not_swallow_keyboard_interrupt():
 
     with pytest.raises(KeyboardInterrupt):
         MapdlGrpc._distributed_result_file.fget(client)
+
+
+def test_flush_stored_warns_when_temp_file_cannot_be_removed():
+    client = _make_mock_mapdl()
+    client._stored_commands = ["/PREP7"]
+    client._apdl_log = None
+    client._ignore_errors = True
+    client._stream_input.return_value = "LINE=       0 done"
+
+    with patch(
+        "ansys.mapdl.core.mapdl_grpc.os.remove", side_effect=PermissionError
+    ) as remove:
+        MapdlGrpc._flush_stored(client)
+
+    tmp_filename = remove.call_args.args[0]
+    os.remove(tmp_filename)
+    client._log.warning.assert_called_once_with(
+        "Unable to remove temporary file %s", tmp_filename
+    )
 
 
 def test_get_float(mapdl):
