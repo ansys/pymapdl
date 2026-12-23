@@ -2553,190 +2553,24 @@ class PostProcessing:
             disp, show_node_numbering=show_node_numbering, **kwargs
         )
 
+    @_doc(_NODAL_STRAIN_INTENSITY_DOC, kind="total", Kind="Total", item="EPTO")
     def nodal_total_strain_intensity(self) -> np.ndarray:
-        """The total nodal strain intensity of the current result.
-
-        Equivalent MAPDL command:
-
-        * ``PRNSOL, EPTO, PRIN``
-
-        Returns
-        -------
-        numpy.ndarray
-            Numpy array containing the total nodal strain intensity
-            of the current result.
-
-        Notes
-        -----
-        The nodal results are averaged across all selected elements.
-        Not all nodes will contain valid results (e.g. midside nodes),
-        and those nodes will report a zero value.
-
-        Elements that are not selected will not contribute to the
-        averaged nodal values, and if a node's attached elements are
-        all unselected, the node will report a zero value.
-
-        Examples
-        --------
-        Total strain intensity for result 2.
-
-        >>> mapdl.post1()
-        >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.nodal_total_strain_intensity()
-        array([15488.84357602, 16434.95432337, 15683.2334295 , ...,
-                   0.        ,     0.        ,     0.        ])
-        """
         return self.nodal_values("EPEL", "INT")
 
+    @_doc(_PLOT_NODAL_STRAIN_INTENSITY_DOC, kind="total")
     def plot_nodal_total_strain_intensity(self, show_node_numbering=False, **kwargs):
-        """Plot the total nodal strain intensity of the current result.
-
-        Parameters
-        ----------
-        show_node_numbering : bool, optional
-            Plot the node numbers of surface nodes.
-
-        **kwargs : dict, optional
-            Keyword arguments passed to :class:`MapdlPlotter
-            <ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`.
-
-        Returns
-        -------
-        pyvista.plotting.renderer.CameraPosition
-            Camera position from plotter.  Can be reused as an input
-            parameter to use the same camera position for future
-            plots.
-            Only returned when ``return_cpos`` is ``True``.
-
-        pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is not shown yet, so
-            you can still edit it using PyVista Plotter methods.
-            Only when ``return_plotter`` kwarg is ``True``.
-
-        Notes
-        -----
-        If ``graphics_backend=GraphicsBackend.PYVISTA`` (default), this function uses
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`
-        You can pass key arguments to
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>` using
-        ``kwargs`` argument. For example, ``show_axes`` , ``background``, etc.
-
-        Examples
-        --------
-        Plot the total strain intensity for the second result.
-
-        >>> mapdl.post1()
-        >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.plot_nodal_total_strain_intensity()
-
-        Plot off screen and save a screenshot.
-
-        >>> mapdl.post_processing.plot_nodal_total_strain_intensity(off_screen=True,
-        ...                                                         savefig='seqv_00.png')
-
-        Subselect a single result type and plot those strain results.
-
-        >>> mapdl.esel('S', 'TYPE', vmin=1)
-        >>> mapdl.post_processing.plot_nodal_total_strain_intensity()
-        """
         scalars = self.nodal_total_strain_intensity()
         kwargs.setdefault("scalar_bar_args", {"title": "Total Nodal\nStrain Intensity"})
         return self._plot_point_scalars(
             scalars, show_node_numbering=show_node_numbering, **kwargs
         )
 
+    @_doc(_NODAL_EQV_STRAIN_DOC, kind="total", Kind="Total", item="EPTO")
     def nodal_total_eqv_strain(self) -> np.ndarray:
-        """The total nodal equivalent strain of the current result.
-
-        Equivalent MAPDL command:
-
-        * ``PRNSOL, EPTO, PRIN``
-
-        Returns
-        -------
-        numpy.ndarray
-            Numpy array containing the total nodal equivalent strain
-            of the current result.
-
-        Notes
-        -----
-        The nodal results are averaged across all selected elements.
-        Not all nodes will contain valid results (e.g. midside nodes),
-        and those nodes will report a zero value.
-
-        Elements that are not selected will not contribute to the
-        averaged nodal values, and if a node's attached elements are
-        all unselected, the node will report a zero value.
-
-        Examples
-        --------
-        Total equivalent strain for the current result.
-
-        >>> mapdl.post_processing.nodal_total_eqv_strain()
-        array([15488.84357602, 16434.95432337, 15683.2334295 , ...,
-                   0.        ,     0.        ,     0.        ])
-
-        Strain from result 2.
-
-        >>> mapdl.post1()
-        >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.nodal_total_eqv_strain()
-        array([15488.84357602, 16434.95432337, 15683.2334295 , ...,
-                   0.        ,     0.        ,     0.        ])
-        """
         return self.nodal_values("EPTO", "EQV")
 
+    @_doc(_PLOT_NODAL_EQV_STRAIN_DOC, kind="total")
     def plot_nodal_total_eqv_strain(self, show_node_numbering=False, **kwargs):
-        """Plot the total nodal equivalent strain of the current result.
-
-        Parameters
-        ----------
-        show_node_numbering : bool, optional
-            Plot the node numbers of surface nodes.
-
-        **kwargs : dict, optional
-            Keyword arguments passed to :class:`MapdlPlotter
-            <ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`.
-
-        Returns
-        -------
-        pyvista.plotting.renderer.CameraPosition
-            Camera position from plotter.  Can be reused as an input
-            parameter to use the same camera position for future
-            plots.
-            Only returned when ``return_cpos`` is ``True``.
-
-        pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is not shown yet, so
-            you can still edit it using PyVista Plotter methods.
-            Only when ``return_plotter`` kwarg is ``True``.
-
-        Notes
-        -----
-        If ``graphics_backend=GraphicsBackend.PYVISTA`` (default), this function uses
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`
-        You can pass key arguments to
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>` using
-        ``kwargs`` argument. For example, ``show_axes`` , ``background``, etc.
-
-        Examples
-        --------
-        Plot the total equivalent strain for the second result.
-
-        >>> mapdl.post1()
-        >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.plot_nodal_total_eqv_strain()
-
-        Plot off screen and save a screenshot.
-
-        >>> mapdl.post_processing.plot_nodal_total_eqv_strain(off_screen=True,
-        ...                                                   savefig='seqv_00.png')
-
-        Subselect a single result type and plot those strain results.
-
-        >>> mapdl.esel('S', 'TYPE', vmin=1)
-        >>> mapdl.post_processing.plot_nodal_total_eqv_strain(smooth_shading=True)
-        """
         scalars = self.nodal_total_eqv_strain()
         kwargs.setdefault(
             "scalar_bar_args", {"title": "Total Nodal\nEquivalent Strain"}
