@@ -848,7 +848,7 @@ class MapdlPlotter(Plotter):
 
             # moving the not added labels (just in case)
             for key, value in labels_.items():
-                if label_ not in FIELDS_ORDERED_LABELS:
+                if value[1] not in FIELDS_ORDERED_LABELS:
                     sorted_dict[key] = value
 
             # overwriting labels
