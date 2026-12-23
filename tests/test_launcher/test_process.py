@@ -771,6 +771,43 @@ class TestLaunchMapdlProcess:
         call_kwargs = mock_start_proc.call_args[1]
         assert call_kwargs["env"] == env_vars
 
+    @pytest.mark.parametrize("leftover", ["file0.err", "file.err", "file0.err.bak"])
+    def test_launch_mapdl_process_ignores_leftover_err_file(self, tmp_path, leftover):
+        """A ``.err`` file that MAPDL did not write during this launch is not startup."""
+        old = tmp_path / leftover
+        old.write_text("previous run")
+        os.utime(old, (time.time() - 3600, time.time() - 3600))
+        mock_process = Mock(pid=1, stdout=None)
+        mock_process.poll.return_value = None
+        config = create_launch_config(
+            run_location=str(tmp_path), jobname="file", timeout=1
+        )
+
+        with (
+            patch.object(process, "_start_subprocess", return_value=mock_process),
+            pytest.raises(MapdlDidNotStart, match="No error file"),
+        ):
+            process.launch_mapdl_process(config, {})
+
+    def test_launch_mapdl_process_accepts_rewritten_err_file(self, tmp_path):
+        """MAPDL rewriting a leftover ``.err`` file of its jobname confirms startup."""
+        old = tmp_path / "file0.err"
+        old.write_text("previous run")
+        os.utime(old, (time.time() - 3600, time.time() - 3600))
+        mock_process = Mock(pid=1, stdout=None)
+        mock_process.poll.return_value = None
+
+        def start(**kwargs):
+            old.write_text("this run")
+            return mock_process
+
+        config = create_launch_config(
+            run_location=str(tmp_path), jobname="file", timeout=1
+        )
+
+        with patch.object(process, "_start_subprocess", side_effect=start):
+            assert process.launch_mapdl_process(config, {}).pid == 1
+
 
 # ============================================================================
 # Process Info Tests
