@@ -69,6 +69,8 @@ ERROR_FILE_HEADERS = ("*** FATAL ***", "*** ERROR ***")
 _MESSAGE_HEADER_RE = re.compile(r"\*\*\* [A-Z]+ \*\*\*")
 
 
+DOCTOR_HINT: str = "Run 'pymapdl doctor' to check your setup."
+
 LOCKFILE_MSG: str = """
 Another ANSYS job with the same job name is already running in this
 directory, or the lock file has not been deleted from an abnormally
@@ -276,7 +278,7 @@ class MapdlDidNotStart(MapdlRuntimeError):
         if self.notes:
             msg += f"\n{color_text('NOTES:', 'NOTES')} {self.notes}"
 
-        return msg
+        return f"{msg}\n{DOCTOR_HINT}"
 
 
 class PortAlreadyInUse(MapdlDidNotStart):

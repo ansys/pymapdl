@@ -30,7 +30,11 @@ from unittest.mock import Mock, patch
 import psutil
 import pytest
 
-from ansys.mapdl.core.errors import MapdlDidNotStart
+from ansys.mapdl.core.errors import (
+    DOCTOR_HINT,
+    MapdlConnectionError,
+    MapdlDidNotStart,
+)
 from ansys.mapdl.core.launcher import LaunchConfig, LaunchMode
 from ansys.mapdl.core.launcher.connection import (
     close_all_local_instances,
@@ -560,6 +564,15 @@ class TestMultiConnectMonitoring:
 
         debug_calls = [str(c) for c in m._log.debug.call_args_list]
         assert not any("Started MAPDL monitoring thread" in c for c in debug_calls)
+
+    def test_process_died_message_points_at_doctor(self):
+        """The startup "process has died" message ends with the doctor hint."""
+        m = make_mock_mapdl(local=False)
+        with patch.object(m, "_connect", return_value=False):
+            with pytest.raises(MapdlConnectionError, match="has died") as excinfo:
+                m._multi_connect(n_attempts=1, timeout=1)
+
+        assert str(excinfo.value).endswith(DOCTOR_HINT)
 
     def test_monitor_detects_process_death_quickly(self):
         """Monitor raises ``MapdlDidNotStart`` in well under the full timeout."""
