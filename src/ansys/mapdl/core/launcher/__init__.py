@@ -65,7 +65,7 @@ from .hpc import (
 )
 from .hpc import launch_on_hpc as _launch_on_hpc_fn
 from .models import LaunchConfig, LaunchMode, TransportMode
-from .network import get_process_at_port  # noqa: F401
+from .network import get_process_at_port, release_port  # noqa: F401
 from .process import _create_queue_for_std, check_process_is_alive  # noqa: F401
 from .process import launch_mapdl_process as _launch_mapdl_process
 from .validation import validate_config
@@ -265,6 +265,21 @@ def _launch_mapdl_common(
         LOG.error(f"Configuration error: {e}")
         raise LaunchError(f"Invalid launch configuration: {e}") from e
 
+    try:
+        return _validate_and_start(config)
+    except BaseException:
+        _release_launch_port(config)
+        raise
+
+
+def _release_launch_port(config: LaunchConfig) -> None:
+    """Release the port reserved for a launch that is over (started or failed)."""
+    if config.start_instance:
+        release_port(config.port)
+
+
+def _validate_and_start(config: LaunchConfig):
+    """Validate ``config`` and start MAPDL when ``config.start_instance`` is set."""
     # Step 2: Validate configuration
     try:
         validation_result = validate_config(config)
@@ -794,6 +809,8 @@ def launch_mapdl(
     except Exception as e:
         LOG.error(f"Client creation failed: {e}")
         raise LaunchError(f"Failed to create MAPDL client: {e}") from e
+    finally:
+        _release_launch_port(config)
 
 
 def launch_mapdl_process(
@@ -1078,7 +1095,7 @@ def launch_mapdl_process(
         )
 
     # Use common launch logic
-    _, process_info = _launch_mapdl_common(
+    config, process_info = _launch_mapdl_common(
         exec_file=exec_file,
         run_location=run_location,
         jobname=jobname,
@@ -1114,6 +1131,7 @@ def launch_mapdl_process(
         graphics_backend=graphics_backend,
         start_timeout=start_timeout,
     )
+    _release_launch_port(config)
 
     # For process-only launching, ensure we're starting a new instance
     if process_info is None:

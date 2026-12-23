@@ -560,6 +560,15 @@ def restore_connection(mapdl) -> None:
         mapdl.reconnect_to_mapdl()
 
 
+@pytest.fixture(autouse=True)
+def clear_reserved_ports() -> Generator[None, None, None]:
+    """Stop port reservations made with mocked port checks leaking between tests."""
+    from ansys.mapdl.core.launcher import network
+
+    yield
+    network._reserved_ports.clear()
+
+
 @pytest.fixture(autouse=True, scope="function")
 def run_before_and_after_tests(
     request: pytest.FixtureRequest,

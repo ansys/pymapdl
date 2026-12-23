@@ -1157,6 +1157,19 @@ class TestMapdlPool:
         assert pool._n_instances == 4
         assert len(pool._instances) == 4
 
+    @patch(
+        "ansys.mapdl.core.pool.check_port_status",
+        lambda port, host="127.0.0.1": PortStatus(
+            port=port, available=True, used_by_mapdl=False
+        ),
+    )
+    def test_available_ports_never_returns_a_port_twice(self):
+        """Two pools started in one process must not get the same ports."""
+        from ansys.mapdl.core.pool import available_ports
+
+        assert available_ports(2, 60200) == [60200, 60201]
+        assert available_ports(2, 60200) == [60202, 60203]
+
     @patch("ansys.mapdl.core.pool.MapdlPool._spawn_mapdl", patch_spawn_mapdl)
     def test_increase_invalid_type(self, monkeypatch):
         """Test that increase raises TypeError for non-integer input"""
