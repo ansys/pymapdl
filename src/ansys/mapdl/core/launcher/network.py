@@ -212,9 +212,10 @@ def _check_port_socket(port: int, host: str) -> bool:
 def get_process_at_port(port: int) -> Optional[psutil.Process]:
     """Get the process listening on a specific port.
 
-    Iterates through all running processes to find one that has a network
-    connection listening on the specified port. Handles permission errors
-    gracefully.
+    Lists the system TCP connections once and returns the process owning a
+    socket in the ``LISTEN`` state on the specified port. Client sockets
+    that only use the port as a local address are ignored. Handles
+    permission errors gracefully.
 
     Parameters
     ----------
@@ -230,7 +231,7 @@ def get_process_at_port(port: int) -> Optional[psutil.Process]:
     ------
     None
         Permission errors (psutil.AccessDenied, psutil.NoSuchProcess) are
-        caught and iteration continues
+        caught and ``None`` is returned
 
     Examples
     --------
@@ -243,21 +244,20 @@ def get_process_at_port(port: int) -> Optional[psutil.Process]:
 
     Notes
     -----
-    - May be slow on systems with many processes
     - Requires appropriate system permissions for process information
-    - Returns None if any process cannot be accessed (e.g., system processes)
+    - Returns None if the owning process cannot be identified
     """
-    for proc in psutil.process_iter():
-        try:
-            # Check if we can access the process connections
-            connections = proc.net_connections()
-        except (psutil.AccessDenied, psutil.NoSuchProcess):
-            continue
+    try:
+        connections = psutil.net_connections("tcp")
+    except psutil.AccessDenied:
+        return None
 
-        # Check if any connection uses the port
-        for conn in connections:
-            if conn.laddr.port == port:
-                return proc
+    for conn in connections:
+        if conn.status == psutil.CONN_LISTEN and conn.laddr.port == port and conn.pid:
+            try:
+                return psutil.Process(conn.pid)
+            except psutil.NoSuchProcess:
+                continue
 
     return None
 
