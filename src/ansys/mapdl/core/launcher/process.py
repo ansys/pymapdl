@@ -278,8 +278,9 @@ def wait_for_process_ready(
     """
     LOG.debug("Checking MAPDL process startup")
 
-    # Set up stdout monitoring
-    stdout_queue, stdout_monitor_thread = _monitor_stdout(process.stdout)
+    # Single stdout reader for the whole process life; the client reuses it.
+    stdout_queue, stdout_monitor_thread = _create_queue_for_std(process.stdout)
+    process._startup_stdout_queue = stdout_queue  # type: ignore[attr-defined]
     process._startup_stdout_thread = stdout_monitor_thread  # type: ignore[attr-defined]
 
     # Check process alive
@@ -541,70 +542,6 @@ def _create_temp_input_file(run_location: str) -> None:
     with open(tmp_inp_path, "w") as f:
         f.write("FINISH\r\n")
     LOG.debug(f"Created temporary input file: {tmp_inp_path}")
-
-
-def _monitor_stdout(
-    stdout: Optional[object],
-) -> Tuple[Optional[Queue], Optional[threading.Thread]]:
-    """Set up background thread to monitor subprocess stdout.
-
-    Starts a daemon thread that reads lines from subprocess stdout and
-    puts them into a thread-safe queue for asynchronous processing.
-    Returns immediately without blocking.
-
-    Parameters
-    ----------
-    stdout : Optional[object]
-        Subprocess stdout stream from Popen
-
-    Returns
-    -------
-    tuple[Optional[Queue], Optional[threading.Thread]]
-        Queue for reading stdout lines and the daemon thread doing the
-        reading, or ``(None, None)`` if stdout is not available.
-
-    Raises
-    ------
-    None
-
-    Examples
-    --------
-    Monitor subprocess stdout:
-
-    >>> from ansys.mapdl.core.launcher.process import _monitor_stdout
-    >>> import subprocess
-    >>> process = subprocess.Popen(..., stdout=subprocess.PIPE)
-    >>> stdout_queue, stdout_thread = _monitor_stdout(process.stdout)
-    >>> if stdout_queue:
-    ...     line = stdout_queue.get(timeout=1)
-
-    Notes
-    -----
-    - Internal utility function
-    - Runs in background daemon thread (won't block process exit)
-    - Returns ``(None, None)`` if stdout cannot be monitored
-    - Thread closes stdout when end-of-stream reached
-    - Gracefully handles process termination
-    """
-    if not stdout:
-        return None, None
-
-    queue: Queue = Queue()
-
-    def reader():
-        """Background reader thread."""
-        try:
-            for line in iter(stdout.readline, b""):  # type: ignore
-                queue.put(line)
-            stdout.close()  # type: ignore
-        except (ValueError, AttributeError):
-            # Process terminated
-            pass
-
-    thread = threading.Thread(target=reader, daemon=True)
-    thread.start()
-
-    return queue, thread
 
 
 def _wait_directory_ready(run_location: str, timeout: int) -> None:

@@ -22,6 +22,7 @@
 
 """Unit tests for launcher.process module."""
 
+import io
 import os
 from queue import Queue
 import subprocess
@@ -401,7 +402,7 @@ class TestMonitorStdout:
         mock_pipe = Mock()
         mock_pipe.readline.side_effect = [b"line1\n", b"line2\n", b""]
 
-        queue, thread = process._monitor_stdout(mock_pipe)
+        queue, thread = process._create_queue_for_std(mock_pipe)
 
         assert queue is not None
         assert isinstance(queue, Queue)
@@ -414,7 +415,7 @@ class TestMonitorStdout:
 
     def test_monitor_stdout_without_pipe(self):
         """Test monitoring stdout returns (None, None) without pipe."""
-        result = process._monitor_stdout(None)
+        result = process._create_queue_for_std(None)
         assert result == (None, None)
 
     def test_monitor_stdout_with_error(self):
@@ -422,7 +423,7 @@ class TestMonitorStdout:
         mock_pipe = Mock()
         mock_pipe.readline.side_effect = ValueError("Pipe closed")
 
-        queue, thread = process._monitor_stdout(mock_pipe)
+        queue, thread = process._create_queue_for_std(mock_pipe)
 
         time.sleep(0.3)
 
@@ -434,7 +435,7 @@ class TestMonitorStdout:
         mock_pipe = Mock()
         mock_pipe.readline.side_effect = [b""]
 
-        _, thread = process._monitor_stdout(mock_pipe)
+        _, thread = process._create_queue_for_std(mock_pipe)
 
         assert thread is not None
         assert thread.daemon is True
@@ -590,7 +591,7 @@ class TestWaitForProcessReady:
 
     @patch("ansys.mapdl.core.launcher.process._wait_for_error_file")
     @patch("ansys.mapdl.core.launcher.process._wait_directory_ready")
-    @patch("ansys.mapdl.core.launcher.process._monitor_stdout")
+    @patch("ansys.mapdl.core.launcher.process._create_queue_for_std")
     @patch("ansys.mapdl.core.launcher.process.os.name", "nt")
     def test_wait_for_process_ready_windows(
         self,
@@ -618,7 +619,7 @@ class TestWaitForProcessReady:
     @patch("ansys.mapdl.core.launcher.process._check_grpc_server_ready")
     @patch("ansys.mapdl.core.launcher.process._wait_for_error_file")
     @patch("ansys.mapdl.core.launcher.process._wait_directory_ready")
-    @patch("ansys.mapdl.core.launcher.process._monitor_stdout")
+    @patch("ansys.mapdl.core.launcher.process._create_queue_for_std")
     @patch("ansys.mapdl.core.launcher.process.is_wsl", return_value=False)
     @patch("ansys.mapdl.core.launcher.process.os.name", "posix")
     def test_wait_for_process_ready_linux(
@@ -668,6 +669,34 @@ class TestWaitForProcessReady:
             )
 
         assert "died" in str(exc_info.value)
+
+    @patch("ansys.mapdl.core.launcher.process._wait_for_error_file")
+    @patch("ansys.mapdl.core.launcher.process._wait_directory_ready")
+    @patch("ansys.mapdl.core.launcher.process.os.name", "nt")
+    def test_client_gets_every_startup_stdout_line(self, mock_wait_dir, mock_wait_err):
+        """The client must read all MAPDL stdout lines, in order, from one queue."""
+        from ansys.mapdl.core.mapdl_grpc import MapdlGrpc
+
+        lines = [f"line {i}\n".encode() for i in range(200)]
+        mock_process = Mock()
+        mock_process.poll.return_value = None
+        mock_process.stdout = io.BytesIO(b"".join(lines))
+        mock_process.stderr = None
+
+        process.wait_for_process_ready(
+            process=mock_process, run_location="/tmp/run", timeout=10, cmd=["mapdl"]
+        )
+        mock_process._startup_stdout_thread.join(timeout=5)
+
+        client = Mock()
+        MapdlGrpc._create_process_stds_queue(client, mock_process)
+        if client._stdout_thread is not None:
+            client._stdout_thread.join(timeout=5)
+
+        received = []
+        while not client._stdout_queue.empty():
+            received.append(client._stdout_queue.get_nowait())
+        assert received == lines
 
 
 # ============================================================================
@@ -826,11 +855,11 @@ class TestPhase4QueueMonitoringEdgeCases:
     """
 
     def test_monitor_stdout_creates_queue(self):
-        """Test that _monitor_stdout creates (queue, thread) when stdout available."""
+        """Test that _create_queue_for_std creates (queue, thread) when stdout available."""
         mock_stdout = Mock()
         mock_stdout.readline = Mock(side_effect=[b"line1\n", b"line2\n", b""])
 
-        queue, thread = process._monitor_stdout(mock_stdout)
+        queue, thread = process._create_queue_for_std(mock_stdout)
 
         assert queue is not None
         assert isinstance(queue, process.Queue)
@@ -838,8 +867,8 @@ class TestPhase4QueueMonitoringEdgeCases:
         assert isinstance(thread, threading.Thread)
 
     def test_monitor_stdout_returns_none_when_no_stdout(self):
-        """Test that _monitor_stdout returns (None, None) when stdout is None."""
-        result = process._monitor_stdout(None)
+        """Test that _create_queue_for_std returns (None, None) when stdout is None."""
+        result = process._create_queue_for_std(None)
 
         assert result == (None, None)
 

@@ -23,6 +23,7 @@
 """Local MAPDL process discovery, output pipes and termination."""
 
 import os
+from queue import Queue
 import re
 
 # Subprocess is needed to start the backend. But
@@ -78,7 +79,14 @@ class _GrpcProcessMixin(_GrpcMixinBase):
         if not process:
             process = self._mapdl_process
 
-        self._stdout_queue, self._stdout_thread = _create_queue_for_std(process.stdout)
+        startup_queue = getattr(process, "_startup_stdout_queue", None)
+        if isinstance(startup_queue, Queue):
+            self._stdout_queue = startup_queue
+            self._stdout_thread = process._startup_stdout_thread
+        else:
+            self._stdout_queue, self._stdout_thread = _create_queue_for_std(
+                process.stdout
+            )
         self._stderr_queue, self._stderr_thread = _create_queue_for_std(process.stderr)
 
     @staticmethod
