@@ -741,6 +741,7 @@ class MapdlPlotter(Plotter):
         nodes_num = mapdl.mesh.nnum
 
         bc_point_labels = None
+        plotted_labels = []
 
         for each_label in bc_labels:
             if each_label in BC_D:
@@ -753,7 +754,8 @@ class MapdlPlotter(Plotter):
                 raise Exception(f"The label '{each_label}' is not supported.")
 
             if bc.size == 0:  # There is no nodes with such label
-                return
+                continue
+            plotted_labels.append(each_label)
 
             bc_num = bc[:, 0].astype(int)
             bc_nodes = nodes_xyz[np.isin(nodes_num, bc_num), :]
@@ -808,6 +810,9 @@ class MapdlPlotter(Plotter):
                         bc_point_labels[id_] = (
                             f"{bc_point_labels[id_]}\n{each_label}: {values[0]:6.3f}, {values[1]:6.3f}"
                         )
+
+        if not plotted_labels:
+            return
 
         if plot_bc_labels:
             pcloud = pv.PolyData(nodes_xyz)
