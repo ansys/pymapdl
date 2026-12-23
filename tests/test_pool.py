@@ -1158,6 +1158,31 @@ class TestMapdlPool:
         assert len(pool._instances) == 4
 
     @patch("ansys.mapdl.core.pool.MapdlPool._spawn_mapdl", patch_spawn_mapdl)
+    @patch(
+        "ansys.mapdl.core.pool.available_ports",
+        lambda n, start: list(range(start, start + n)),
+    )
+    def test_increase_logs_instance_count(self, monkeypatch, caplog):
+        """Test that the increase log message shows the number of instances"""
+        monkeypatch.setenv("PYMAPDL_MAPDL_EXEC", "/ansys_inc/v222/ansys/bin/ansys222")
+        monkeypatch.delenv("PYMAPDL_START_INSTANCE", raising=False)
+        monkeypatch.delenv("PYMAPDL_IP", raising=False)
+
+        pool = MapdlPool(
+            1,
+            exec_file=EXEC_FILE,
+            nproc=NPROC,
+            additional_switches=QUICK_LAUNCH_SWITCHES,
+            wait=False,
+            restart_failed=False,
+        )
+
+        caplog.set_level("DEBUG", logger="pymapdl_global")
+        pool.increase(3)
+
+        assert "Increasing pool size by 3 instances" in caplog.messages
+
+    @patch("ansys.mapdl.core.pool.MapdlPool._spawn_mapdl", patch_spawn_mapdl)
     def test_increase_invalid_type(self, monkeypatch):
         """Test that increase raises TypeError for non-integer input"""
         monkeypatch.setenv("PYMAPDL_MAPDL_EXEC", "/ansys_inc/v222/ansys/bin/ansys222")
