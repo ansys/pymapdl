@@ -462,146 +462,149 @@ def protect_grpc(func: Callable) -> Callable:
         multiplier_backoff = kwargs.get("multiplier_backoff", MULTIPLIER_BACKOFF)
 
         i_attemps = 0
+        received_interrupt = False
 
-        while True:
-            try:
-                out = func(*args, **kwargs)
-
-                # Exit while-loop if success
-                break
-
-            except ValueError as error:
-                if "Cannot invoke RPC on closed channel" not in str(error):
-                    raise
-
-                mapdl = retrieve_mapdl_from_args(args)
-                mapdl._log.debug("RPC invoked on a closed channel: MAPDL has exited.")
-                mapdl._exited = True
-                raise MapdlExitedError(
-                    "MAPDL has exited: cannot invoke RPC on a closed channel."
-                ) from error
-
-            except grpc.FutureCancelledError as error:
-                # Raised by 'MapdlGrpc._watched_call' cancelling the in-flight
-                # call once the channel connectivity callback confirms the
-                # transport is dead ('TRANSIENT_FAILURE'/'SHUTDOWN'), rather
-                # than letting the call hang indefinitely.
-                mapdl = retrieve_mapdl_from_args(args)
-                channel_state = getattr(mapdl, "channel_state", None)
-                mapdl._log.debug(
-                    "The in-flight gRPC call was cancelled because the "
-                    f"channel became '{channel_state}'."
-                )
-                msg = (
-                    "The in-flight gRPC call was cancelled because the channel "
-                    f"connectivity became '{channel_state}'."
-                )
-                # A dead channel does not mean that MAPDL died, so its process
-                # is checked before showing its error file.
+        try:
+            while True:
                 try:
-                    process_exited = mapdl._wait_for_process_exit()
-                except (psutil.Error, OSError):  # The message must still be raised.
-                    process_exited = None
+                    out = func(*args, **kwargs)
 
-                if process_exited is False:
-                    msg += (
-                        " The MAPDL process is still running, but it stopped "
-                        "answering."
+                    # Exit while-loop if success
+                    break
+
+                except ValueError as error:
+                    if "Cannot invoke RPC on closed channel" not in str(error):
+                        raise
+
+                    mapdl = retrieve_mapdl_from_args(args)
+                    mapdl._log.debug(
+                        "RPC invoked on a closed channel: MAPDL has exited."
                     )
-                else:
-                    if process_exited:
-                        msg += " The MAPDL process has exited."
+                    mapdl._exited = True
+                    raise MapdlExitedError(
+                        "MAPDL has exited: cannot invoke RPC on a closed channel."
+                    ) from error
+
+                except grpc.FutureCancelledError as error:
+                    # Raised by 'MapdlGrpc._watched_call' cancelling the in-flight
+                    # call once the channel connectivity callback confirms the
+                    # transport is dead ('TRANSIENT_FAILURE'/'SHUTDOWN'), rather
+                    # than letting the call hang indefinitely.
+                    mapdl = retrieve_mapdl_from_args(args)
+                    channel_state = getattr(mapdl, "channel_state", None)
+                    mapdl._log.debug(
+                        "The in-flight gRPC call was cancelled because the "
+                        f"channel became '{channel_state}'."
+                    )
+                    msg = (
+                        "The in-flight gRPC call was cancelled because the channel "
+                        f"connectivity became '{channel_state}'."
+                    )
+                    # A dead channel does not mean that MAPDL died, so its process
+                    # is checked before showing its error file.
+                    try:
+                        process_exited = mapdl._wait_for_process_exit()
+                    except (psutil.Error, OSError):  # The message must still be raised.
+                        process_exited = None
+
+                    if process_exited is False:
+                        msg += (
+                            " The MAPDL process is still running, but it stopped "
+                            "answering."
+                        )
                     else:
-                        msg += " MAPDL might have died or stopped answering."
-                    # If MAPDL died, the reason is often only in its error file.
-                    error_file_tail = _get_error_file_tail(mapdl)
-                    if error_file_tail:
-                        msg = f"{msg}\n{error_file_tail}"
-                raise MapdlConnectionError(msg) from error
-
-            except grpc.RpcError as error:
-                mapdl = retrieve_mapdl_from_args(args)
-
-                mapdl._log.debug(
-                    f"A gRPC error has been detected: {error.code()}: {error.details()}"
-                )
-
-                # A response-size limit cannot be repaired by replaying the command.
-                if error.code() == grpc.StatusCode.RESOURCE_EXHAUSTED:
-                    if "Received message larger than max" in error.details():
-                        # Some gRPC versions wrap the message as
-                        # "Stream removed (CLIENT: Received message larger
-                        # than max (<received> vs. <limit>))", so the
-                        # received size is matched with a regex instead of
-                        # blindly splitting on "(".
-                        match = re.search(r"\((\d+)\s*vs\.?\s*\d+\)", error.details())
-                        if match:
-                            lim_ = int(match.group(1))
+                        if process_exited:
+                            msg += " The MAPDL process has exited."
                         else:
-                            lim_ = int(512 * 1024**2)
+                            msg += " MAPDL might have died or stopped answering."
+                        # If MAPDL died, the reason is often only in its error file.
+                        error_file_tail = _get_error_file_tail(mapdl)
+                        if error_file_tail:
+                            msg = f"{msg}\n{error_file_tail}"
+                    raise MapdlConnectionError(msg) from error
 
-                        raise MapdlgRPCError(
-                            f"RESOURCE_EXHAUSTED: {error.details()}. "
-                            "You can try to increase the gRPC message length size using 'PYMAPDL_MAX_MESSAGE_LENGTH'"
-                            " environment variable. For instance:\n\n"
-                            f"$ export PYMAPDL_MAX_MESSAGE_LENGTH={lim_}"
-                        )
+                except grpc.RpcError as error:
+                    mapdl = retrieve_mapdl_from_args(args)
 
-                # A method the server refuses is not repaired by replaying the call,
-                # and MAPDL is still alive (commands keep working), so don't mark it exited.
-                if error.code() == grpc.StatusCode.UNIMPLEMENTED:
-                    raise MapdlgRPCError(
-                        f"UNIMPLEMENTED: '{func.__name__}' was refused by the MAPDL server."
+                    mapdl._log.debug(
+                        f"A gRPC error has been detected: {error.code()}: {error.details()}"
                     )
 
-                if not mapdl.exited:
-                    i_attemps += 1
-                    if i_attemps <= n_attempts:
+                    # A response-size limit cannot be repaired by replaying the command.
+                    if error.code() == grpc.StatusCode.RESOURCE_EXHAUSTED:
+                        if "Received message larger than max" in error.details():
+                            # Some gRPC versions wrap the message as
+                            # "Stream removed (CLIENT: Received message larger
+                            # than max (<received> vs. <limit>))", so the
+                            # received size is matched with a regex instead of
+                            # blindly splitting on "(".
+                            match = re.search(
+                                r"\((\d+)\s*vs\.?\s*\d+\)", error.details()
+                            )
+                            if match:
+                                lim_ = int(match.group(1))
+                            else:
+                                lim_ = int(512 * 1024**2)
 
-                        wait = (
-                            initial_backoff * multiplier_backoff**i_attemps
-                        )  # Exponential backoff
+                            raise MapdlgRPCError(
+                                f"RESOURCE_EXHAUSTED: {error.details()}. "
+                                "You can try to increase the gRPC message length size using 'PYMAPDL_MAX_MESSAGE_LENGTH'"
+                                " environment variable. For instance:\n\n"
+                                f"$ export PYMAPDL_MAX_MESSAGE_LENGTH={lim_}"
+                            )
 
-                        # reconnect
-                        mapdl._log.debug(
-                            f"Re-connection attempt {i_attemps} after waiting {wait:0.3f} seconds"
+                    # A method the server refuses is not repaired by replaying the call,
+                    # and MAPDL is still alive (commands keep working), so don't mark it exited.
+                    if error.code() == grpc.StatusCode.UNIMPLEMENTED:
+                        raise MapdlgRPCError(
+                            f"UNIMPLEMENTED: '{func.__name__}' was refused by the MAPDL server."
                         )
 
-                        if not mapdl.is_alive:
-                            connected = mapdl._connect(timeout=wait)
-                        else:
-                            sleep(wait)
+                    if not mapdl.exited:
+                        i_attemps += 1
+                        if i_attemps <= n_attempts:
 
-                        # Retry again
-                        continue
+                            wait = (
+                                initial_backoff * multiplier_backoff**i_attemps
+                            )  # Exponential backoff
 
-                # Custom errors
-                reason = ""
-                suggestion = ""
+                            # reconnect
+                            mapdl._log.debug(
+                                f"Re-connection attempt {i_attemps} after waiting {wait:0.3f} seconds"
+                            )
 
-                # Every try to reconnecto to MAPDL failed
-                # So let's avoid execution from now on.
-                # The above exception should not break the channel.
-                mapdl._exited = True
+                            if not mapdl.is_alive:
+                                connected = mapdl._connect(timeout=wait)
+                            else:
+                                sleep(wait)
 
-                if error.code() == grpc.StatusCode.UNAVAILABLE:
-                    # Very likely the MAPDL server has died.
-                    suggestion = _build_unavailable_suggestion(mapdl)
+                            # Retry again
+                            continue
 
-                # Generic error
-                handle_generic_grpc_error(error, func, args, kwargs, reason, suggestion)
+                    # Custom errors
+                    reason = ""
+                    suggestion = ""
 
-        # No exceptions
-        if threading.current_thread().__class__.__name__ == "_MainThread":
-            received_interrupt = bool(SIGINT_TRACKER)
+                    if error.code() == grpc.StatusCode.UNAVAILABLE:
+                        # Very likely the MAPDL server has died.
+                        suggestion = _build_unavailable_suggestion(mapdl)
 
-            # always clear and revert to old handler
-            SIGINT_TRACKER.clear()
-            if old_handler:
-                signal.signal(signal.SIGINT, old_handler)
+                    # Generic error
+                    handle_generic_grpc_error(
+                        error, func, args, kwargs, reason, suggestion
+                    )
 
-            if received_interrupt:  # pragma: no cover
-                raise KeyboardInterrupt("Interrupted during MAPDL execution")
+        finally:
+            if threading.current_thread().__class__.__name__ == "_MainThread":
+                received_interrupt = bool(SIGINT_TRACKER)
+
+                # always clear and revert to old handler
+                SIGINT_TRACKER.clear()
+                if old_handler:
+                    signal.signal(signal.SIGINT, old_handler)
+
+        if received_interrupt:  # pragma: no cover
+            raise KeyboardInterrupt("Interrupted during MAPDL execution")
 
         return out
 
@@ -852,6 +855,7 @@ def handle_generic_grpc_error(
 
         # Making sure we do not keep executing gRPC calls.
         # Must close unfinished processes
+        mapdl._exited = True
         mapdl.exit()
         raise MapdlExitedError(msg)
 

@@ -937,8 +937,9 @@ def test_generic_grpc_exception(monkeypatch, grpc_channel):
         # passing mapdl to simulate the function `_raise_error_code` to be a method.
         mapdl.prep7(mapdl)
 
-    assert not mapdl.is_alive
-    mapdl._exited = False
+    # MAPDL is still alive, so it is not marked as exited.
+    assert mapdl.is_alive
+    assert not mapdl._exited
 
 
 def test_failing_ctrl_does_not_recurse_through_is_alive(monkeypatch, grpc_channel):
@@ -962,8 +963,9 @@ def test_failing_ctrl_does_not_recurse_through_is_alive(monkeypatch, grpc_channe
         mapdl._ctrl("VERSION")
 
     assert mapdl._exited
-    # 1 + N_ATTEMPTS '_ctrl' calls, plus one 'is_alive' probe per retry.
-    assert stub.Ctrl.call_count == 2 * errors.N_ATTEMPTS + 1
+    # 1 + N_ATTEMPTS '_ctrl' calls, plus one 'is_alive' probe per retry and
+    # a final one deciding whether MAPDL has exited.
+    assert stub.Ctrl.call_count == 2 * errors.N_ATTEMPTS + 2
 
 
 def test_is_alive_falls_back_to_command_on_ctrl_unimplemented(

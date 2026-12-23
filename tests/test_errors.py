@@ -241,6 +241,51 @@ def test_protect_grpc_reraises_unrelated_value_error():
     assert mock_mapdl._exited is False
 
 
+def test_protect_grpc_restores_sigint_handler_after_error():
+    """The original SIGINT handler is restored when the call raises, so Ctrl+C
+    keeps working after an error."""
+    mock_mapdl = MagicMock(spec=MapdlGrpc)
+
+    def original_handler(sig, frame):
+        """Handler installed before the call."""
+
+    @protect_grpc
+    def raising(self):
+        raise ValueError("some unrelated argument error")
+
+    previous_handler = signal.signal(signal.SIGINT, original_handler)
+    try:
+        with pytest.raises(ValueError):
+            raising(mock_mapdl)
+
+        assert signal.getsignal(signal.SIGINT) is original_handler
+    finally:
+        signal.signal(signal.SIGINT, previous_handler)
+
+
+def test_protect_grpc_keeps_alive_mapdl_usable_after_error():
+    """When a gRPC error is raised but MAPDL is still alive, the instance is not
+    marked as exited, so later commands are still allowed."""
+    mock_mapdl = MagicMock(spec=MapdlGrpc)
+    mock_mapdl._log = MagicMock()
+    mock_mapdl._exited = False
+    mock_mapdl.exited = False
+    mock_mapdl.is_alive = True
+    mock_mapdl._path = "/tmp/mapdl"
+    mock_mapdl.ip = "127.0.0.1"
+    mock_mapdl.port = 50052
+
+    @protect_grpc
+    def raising(self, n_attempts=0):
+        raise _FakeRpcError(grpc.StatusCode.INTERNAL, "Transient error")
+
+    with pytest.raises(MapdlRuntimeError, match="Transient error"):
+        raising(mock_mapdl, n_attempts=0)
+
+    assert mock_mapdl._exited is False
+    mock_mapdl.exit.assert_not_called()
+
+
 class TestBuildUnavailableSuggestion:
     """Tests for _build_unavailable_suggestion."""
 
