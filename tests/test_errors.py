@@ -467,6 +467,27 @@ def test_protect_grpc_translates_resource_exhausted_error(details, expected_limi
     assert len(attempts) == 1
 
 
+def test_protect_grpc_stops_retrying_after_failed_reconnect(tmp_path):
+    """A failed reconnect raises at once instead of retrying on a dead channel."""
+    mock_mapdl = _dead_mapdl(tmp_path)
+    mock_mapdl._log = MagicMock()
+    mock_mapdl.exited = False
+    mock_mapdl._get_process_exit_signal.return_value = None
+    mock_mapdl._connect.return_value = False
+    attempts = []
+
+    @protect_grpc
+    def raising(self):
+        attempts.append(None)
+        raise _FakeRpcError(grpc.StatusCode.UNAVAILABLE, "Socket closed")
+
+    with pytest.raises(MapdlExitedError, match="Socket closed"):
+        raising(mock_mapdl)
+
+    assert len(attempts) == 1
+    mock_mapdl._connect.assert_called_once()
+
+
 # The error that Ansys Student writes to 'file.err' before aborting when a mesh
 # exceeds its node limit. PyMAPDL only sees the gRPC connection closing.
 NODE_LIMIT_ERROR = (
