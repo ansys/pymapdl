@@ -304,6 +304,198 @@ array([15488.84357602, 16434.95432337, 15683.2334295 , ...,
            0.        ,     0.        ,     0.        ])
 """
 
+_PLOT_NODAL_COMPONENT_STRAIN_DOC = """Plot nodal {kind} component strain.
+
+Parameters
+----------
+component : str
+    Nodal {kind} component to plot.  Must be ``'X'``,
+    ``'Y'``, ``'Z'``, ``'XY'``, ``'YZ'``, or ``'XZ'``.
+
+show_node_numbering : bool, optional
+    Plot the node numbers of surface nodes.
+
+**kwargs : dict, optional
+    Keyword arguments passed to :class:`MapdlPlotter
+    <ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`.
+
+Returns
+-------
+pyvista.plotting.renderer.CameraPosition
+    Camera position from plotter.  Can be reused as an input
+    parameter to use the same camera position for future
+    plots.
+    Only returned when ``return_cpos`` is ``True``.
+
+pyvista.Plotter
+    PyVista Plotter. In this case, the plotter is not shown yet, so
+    you can still edit it using PyVista Plotter methods.
+    Only when ``return_plotter`` kwarg is ``True``.
+
+Notes
+-----
+If ``graphics_backend=GraphicsBackend.PYVISTA`` (default), this function uses
+:class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`
+You can pass key arguments to
+:class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>` using
+``kwargs`` argument. For example, ``show_axes`` , ``background``, etc.
+
+Examples
+--------
+Plot the nodal {kind} component strain "X" for the second result set.
+
+>>> mapdl.post1()
+>>> mapdl.set(1, 2)
+>>> mapdl.post_processing.plot_nodal_{kind}_component_strain('X')
+"""
+
+_PLOT_NODAL_PRINCIPAL_STRAIN_DOC = """Plot {kind} nodal principal strain.
+
+Parameters
+----------
+component : str
+    Nodal principal strain component to plot.  Must be
+    ``'1'``, ``'2'``, or ``'3'``.
+
+show_node_numbering : bool, optional
+    Plot the node numbers of surface nodes.
+
+**kwargs : dict, optional
+    Keyword arguments passed to :class:`MapdlPlotter
+    <ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`.
+
+Returns
+-------
+pyvista.plotting.renderer.CameraPosition
+    Camera position from plotter.  Can be reused as an input
+    parameter to use the same camera position for future
+    plots.
+    Only returned when ``return_cpos`` is ``True``.
+
+pyvista.Plotter
+    PyVista Plotter. In this case, the plotter is not shown yet, so
+    you can still edit it using PyVista Plotter methods.
+    Only when ``return_plotter`` kwarg is ``True``.
+
+Notes
+-----
+If ``graphics_backend=GraphicsBackend.PYVISTA`` (default), this function uses
+:class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`
+You can pass key arguments to
+:class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>` using
+``kwargs`` argument. For example, ``show_axes`` , ``background``, etc.
+
+Examples
+--------
+Plot the nodal principal strain "1" for the second result set.
+
+>>> mapdl.post1()
+>>> mapdl.set(1, 2)
+>>> mapdl.post_processing.plot_nodal_{kind}_principal_strain('1')
+"""
+
+_PLOT_NODAL_STRAIN_INTENSITY_DOC = """Plot the {kind} nodal strain intensity of the current result.
+
+Parameters
+----------
+show_node_numbering : bool, optional
+    Plot the node numbers of surface nodes.
+
+**kwargs : dict, optional
+    Keyword arguments passed to :class:`MapdlPlotter
+    <ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`.
+
+Returns
+-------
+pyvista.plotting.renderer.CameraPosition
+    Camera position from plotter.  Can be reused as an input
+    parameter to use the same camera position for future
+    plots.
+    Only returned when ``return_cpos`` is ``True``.
+
+pyvista.Plotter
+    PyVista Plotter. In this case, the plotter is not shown yet, so
+    you can still edit it using PyVista Plotter methods.
+    Only when ``return_plotter`` kwarg is ``True``.
+
+Notes
+-----
+If ``graphics_backend=GraphicsBackend.PYVISTA`` (default), this function uses
+:class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`
+You can pass key arguments to
+:class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>` using
+``kwargs`` argument. For example, ``show_axes`` , ``background``, etc.
+
+Examples
+--------
+Plot the {kind} strain intensity for the second result.
+
+>>> mapdl.post1()
+>>> mapdl.set(1, 2)
+>>> mapdl.post_processing.plot_nodal_{kind}_strain_intensity()
+
+Plot off screen and save a screenshot.
+
+>>> mapdl.post_processing.plot_nodal_{kind}_strain_intensity(off_screen=True,
+...{align}savefig='seqv_00.png')
+
+Subselect a single result type and plot those strain results.
+
+>>> mapdl.esel('S', 'TYPE', vmin=1)
+>>> mapdl.post_processing.plot_nodal_{kind}_strain_intensity()
+"""
+
+_PLOT_NODAL_EQV_STRAIN_DOC = """Plot the {kind} nodal equivalent strain of the current result.
+
+Parameters
+----------
+show_node_numbering : bool, optional
+    Plot the node numbers of surface nodes.
+
+**kwargs : dict, optional
+    Keyword arguments passed to :class:`MapdlPlotter
+    <ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`.
+
+Returns
+-------
+pyvista.plotting.renderer.CameraPosition
+    Camera position from plotter.  Can be reused as an input
+    parameter to use the same camera position for future
+    plots.
+    Only returned when ``return_cpos`` is ``True``.
+
+pyvista.Plotter
+    PyVista Plotter. In this case, the plotter is not shown yet, so
+    you can still edit it using PyVista Plotter methods.
+    Only when ``return_plotter`` kwarg is ``True``.
+
+Notes
+-----
+If ``graphics_backend=GraphicsBackend.PYVISTA`` (default), this function uses
+:class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`
+You can pass key arguments to
+:class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>` using
+``kwargs`` argument. For example, ``show_axes`` , ``background``, etc.
+
+Examples
+--------
+Plot the {kind} equivalent strain for the second result.
+
+>>> mapdl.post1()
+>>> mapdl.set(1, 2)
+>>> mapdl.post_processing.plot_nodal_{kind}_eqv_strain()
+
+Plot off screen and save a screenshot.
+
+>>> mapdl.post_processing.plot_nodal_{kind}_eqv_strain(off_screen=True,
+...{align}savefig='seqv_00.png')
+
+Subselect a single result type and plot those strain results.
+
+>>> mapdl.esel('S', 'TYPE', vmin=1)
+>>> mapdl.post_processing.plot_nodal_{kind}_eqv_strain(smooth_shading=True)
+"""
+
 
 def _doc(template: str, **fields: str) -> Callable[[Callable], Callable]:
     """Set the docstring of a result method from a shared template."""
@@ -2558,53 +2750,10 @@ class PostProcessing:
         component = check_comp(component, COMPONENT_STRESS_TYPE)
         return self.nodal_values("EPEL", component)
 
+    @_doc(_PLOT_NODAL_COMPONENT_STRAIN_DOC, kind="elastic")
     def plot_nodal_elastic_component_strain(
         self, component, show_node_numbering=False, **kwargs
     ):
-        """Plot nodal elastic component strain.
-
-        Parameters
-        ----------
-        component : str
-            Nodal elastic component to plot.  Must be ``'X'``,
-            ``'Y'``, ``'Z'``, ``'XY'``, ``'YZ'``, or ``'XZ'``.
-
-        show_node_numbering : bool, optional
-            Plot the node numbers of surface nodes.
-
-        **kwargs : dict, optional
-            Keyword arguments passed to :class:`MapdlPlotter
-            <ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`.
-
-        Returns
-        -------
-        pyvista.plotting.renderer.CameraPosition
-            Camera position from plotter.  Can be reused as an input
-            parameter to use the same camera position for future
-            plots.
-            Only returned when ``return_cpos`` is ``True``.
-
-        pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is not shown yet, so
-            you can still edit it using PyVista Plotter methods.
-            Only when ``return_plotter`` kwarg is ``True``.
-
-        Notes
-        -----
-        If ``graphics_backend=GraphicsBackend.PYVISTA`` (default), this function uses
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`
-        You can pass key arguments to
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>` using
-        ``kwargs`` argument. For example, ``show_axes`` , ``background``, etc.
-
-        Examples
-        --------
-        Plot the nodal elastic component strain "X" for the second result set.
-
-        >>> mapdl.post1()
-        >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.plot_nodal_elastic_component_strain('X')
-        """
         disp = self.nodal_elastic_component_strain(component)
         kwargs.setdefault(
             "scalar_bar_args",
@@ -2621,53 +2770,10 @@ class PostProcessing:
         component = check_comp(component, PRINCIPAL_TYPE)
         return self.nodal_values("EPEL", component)
 
+    @_doc(_PLOT_NODAL_PRINCIPAL_STRAIN_DOC, kind="elastic")
     def plot_nodal_elastic_principal_strain(
         self, component, show_node_numbering=False, **kwargs
     ):
-        """Plot elastic nodal principal strain.
-
-        Parameters
-        ----------
-        component : str
-            Nodal principal strain component to plot.  Must be
-            ``'1'``, ``'2'``, or ``'3'``.
-
-        show_node_numbering : bool, optional
-            Plot the node numbers of surface nodes.
-
-        **kwargs : dict, optional
-            Keyword arguments passed to :class:`MapdlPlotter
-            <ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`.
-
-        Returns
-        -------
-        pyvista.plotting.renderer.CameraPosition
-            Camera position from plotter.  Can be reused as an input
-            parameter to use the same camera position for future
-            plots.
-            Only returned when ``return_cpos`` is ``True``.
-
-        pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is not shown yet, so
-            you can still edit it using PyVista Plotter methods.
-            Only when ``return_plotter`` kwarg is ``True``.
-
-        Notes
-        -----
-        If ``graphics_backend=GraphicsBackend.PYVISTA`` (default), this function uses
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`
-        You can pass key arguments to
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>` using
-        ``kwargs`` argument. For example, ``show_axes`` , ``background``, etc.
-
-        Examples
-        --------
-        Plot the nodal principal strain "1" for the second result set.
-
-        >>> mapdl.post1()
-        >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.plot_nodal_elastic_principal_strain('1')
-        """
         disp = self.nodal_elastic_principal_strain(component)
         kwargs.setdefault(
             "scalar_bar_args",
@@ -2681,57 +2787,8 @@ class PostProcessing:
     def nodal_elastic_strain_intensity(self) -> np.ndarray:
         return self.nodal_values("EPEL", "INT")
 
+    @_doc(_PLOT_NODAL_STRAIN_INTENSITY_DOC, kind="elastic")
     def plot_nodal_elastic_strain_intensity(self, show_node_numbering=False, **kwargs):
-        """Plot the elastic nodal strain intensity of the current result.
-
-        Parameters
-        ----------
-        show_node_numbering : bool, optional
-            Plot the node numbers of surface nodes.
-
-        **kwargs : dict, optional
-            Keyword arguments passed to :class:`MapdlPlotter
-            <ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`.
-
-        Returns
-        -------
-        pyvista.plotting.renderer.CameraPosition
-            Camera position from plotter.  Can be reused as an input
-            parameter to use the same camera position for future
-            plots.
-            Only returned when ``return_cpos`` is ``True``.
-
-        pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is not shown yet, so
-            you can still edit it using PyVista Plotter methods.
-            Only when ``return_plotter`` kwarg is ``True``.
-
-        Notes
-        -----
-        If ``graphics_backend=GraphicsBackend.PYVISTA`` (default), this function uses
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`
-        You can pass key arguments to
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>` using
-        ``kwargs`` argument. For example, ``show_axes`` , ``background``, etc.
-
-        Examples
-        --------
-        Plot the elastic strain intensity for the second result.
-
-        >>> mapdl.post1()
-        >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.plot_nodal_elastic_strain_intensity()
-
-        Plot off screen and save a screenshot.
-
-        >>> mapdl.post_processing.plot_nodal_elastic_strain_intensity(off_screen=True,
-        ...                                                           savefig='seqv_00.png')
-
-        Subselect a single result type and plot those strain results.
-
-        >>> mapdl.esel('S', 'TYPE', vmin=1)
-        >>> mapdl.post_processing.plot_nodal_elastic_strain_intensity()
-        """
         scalars = self.nodal_elastic_strain_intensity()
         kwargs.setdefault(
             "scalar_bar_args", {"title": "Elastic Nodal\nStrain Intensity"}
@@ -2744,57 +2801,8 @@ class PostProcessing:
     def nodal_elastic_eqv_strain(self) -> np.ndarray:
         return self.nodal_values("EPEL", "EQV")
 
+    @_doc(_PLOT_NODAL_EQV_STRAIN_DOC, kind="elastic")
     def plot_nodal_elastic_eqv_strain(self, show_node_numbering=False, **kwargs):
-        """Plot the elastic nodal equivalent strain of the current result.
-
-        Parameters
-        ----------
-        show_node_numbering : bool, optional
-            Plot the node numbers of surface nodes.
-
-        **kwargs : dict, optional
-            Keyword arguments passed to :class:`MapdlPlotter
-            <ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`.
-
-        Returns
-        -------
-        pyvista.plotting.renderer.CameraPosition
-            Camera position from plotter.  Can be reused as an input
-            parameter to use the same camera position for future
-            plots.
-            Only returned when ``return_cpos`` is ``True``.
-
-        pyvista.Plotter
-            PyVista Plotter. In this case, the plotter is not shown yet, so
-            you can still edit it using PyVista Plotter methods.
-            Only when ``return_plotter`` kwarg is ``True``.
-
-        Notes
-        -----
-        If ``graphics_backend=GraphicsBackend.PYVISTA`` (default), this function uses
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>`
-        You can pass key arguments to
-        :class:`MapdlPlotter<ansys.mapdl.core.plotting.visualizer.MapdlPlotter>` using
-        ``kwargs`` argument. For example, ``show_axes`` , ``background``, etc.
-
-        Examples
-        --------
-        Plot the elastic equivalent strain for the second result.
-
-        >>> mapdl.post1()
-        >>> mapdl.set(1, 2)
-        >>> mapdl.post_processing.plot_nodal_elastic_eqv_strain()
-
-        Plot off screen and save a screenshot.
-
-        >>> mapdl.post_processing.plot_nodal_elastic_eqv_strain(off_screen=True,
-        ...                                                     savefig='seqv_00.png')
-
-        Subselect a single result type and plot those strain results.
-
-        >>> mapdl.esel('S', 'TYPE', vmin=1)
-        >>> mapdl.post_processing.plot_nodal_elastic_eqv_strain(smooth_shading=True)
-        """
         scalars = self.nodal_elastic_eqv_strain()
         kwargs.setdefault(
             "scalar_bar_args", {"title": "Elastic Nodal\nEquivalent Strain"}
