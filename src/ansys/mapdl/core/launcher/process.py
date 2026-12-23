@@ -790,7 +790,9 @@ class QueueWithStorage(Queue):
     This queue is used to read and retain MAPDL process stdout/stderr lines.
     """
 
-    _storage: list = []
+    def __init__(self, maxsize: int = 0) -> None:
+        super().__init__(maxsize)
+        self._storage: list = []
 
     def get(
         self: "QueueWithStorage", block: bool = True, timeout: Optional[float] = None

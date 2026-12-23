@@ -440,6 +440,18 @@ class TestMonitorStdout:
         assert thread.daemon is True
 
 
+def test_queue_with_storage_keeps_storage_per_instance():
+    first = process.QueueWithStorage()
+    second = process.QueueWithStorage()
+
+    first.put(b"first instance\n")
+    first.get()
+
+    assert first.storage == [b"first instance\n"]
+    assert second.storage == []
+    assert second.storage_text == ""
+
+
 # ============================================================================
 # Wait Directory Ready Tests
 # ============================================================================
