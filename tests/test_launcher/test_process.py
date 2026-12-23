@@ -648,7 +648,7 @@ class TestWaitForProcessReady:
 
         mock_wait_dir.assert_called_once()
         mock_wait_err.assert_called_once()
-        mock_grpc.assert_called_once_with(mock_queue, 10)
+        mock_grpc.assert_called_once_with(mock_queue, pytest.approx(10, abs=1))
         # The startup reader thread must be attached to the process so
         # downstream teardown logic can join it.
         assert mock_process._startup_stdout_thread is mock_thread
@@ -668,6 +668,32 @@ class TestWaitForProcessReady:
             )
 
         assert "died" in str(exc_info.value)
+
+    @patch("ansys.mapdl.core.launcher.process.is_wsl", return_value=False)
+    @patch("ansys.mapdl.core.launcher.process.os.name", "posix")
+    def test_wait_for_process_ready_shares_one_deadline(self, mock_is_wsl):
+        """The startup waits share ``timeout`` instead of each getting all of it."""
+        clock = [0.0]
+        given = []
+
+        def wait_taking_4s(*args):
+            given.append(args[-1])
+            clock[0] += min(4, args[-1])
+
+        mock_process = Mock()
+        mock_process.poll.return_value = None
+        with (
+            patch.object(process, "_monitor_stdout", return_value=(Mock(), Mock())),
+            patch.object(process, "_wait_directory_ready", wait_taking_4s),
+            patch.object(process, "_wait_for_error_file", wait_taking_4s),
+            patch.object(process, "_check_grpc_server_ready", wait_taking_4s),
+            patch.object(process, "time", Mock(monotonic=lambda: clock[0])),
+        ):
+            process.wait_for_process_ready(
+                process=mock_process, run_location="/tmp/run", timeout=10, cmd=[]
+            )
+
+        assert given == [10, 6, 2]
 
 
 # ============================================================================
