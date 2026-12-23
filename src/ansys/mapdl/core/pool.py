@@ -763,13 +763,25 @@ class MapdlPool:
         """
         return self._mapdl_pool_ctx(self, return_index)
 
-    def next_available(self, return_index: bool = False, as_ctx: bool = False):
+    def next_available(
+        self,
+        return_index: bool = False,
+        as_ctx: bool = False,
+        timeout: Optional[float] = None,
+    ):
         """Wait until an instance of MAPDL is available and return that instance.
 
         Parameters
         ----------
         return_index : bool, optional
             Return the index along with the instance.  Default ``False``.
+
+        as_ctx : bool, optional
+            Return a context manager instead of the instance.  Default ``False``.
+
+        timeout : float, optional
+            Maximum time in seconds to wait for an instance.  If ``None``
+            (default), wait without limit.  Ignored when ``as_ctx=True``.
 
         Returns
         -------
@@ -791,9 +803,12 @@ class MapdlPool:
         if as_ctx:
             return self.next(return_index)
         else:
-            return self._next_available(return_index)
+            return self._next_available(return_index, timeout=timeout)
 
-    def _next_available(self, return_index: bool = False):
+    def _next_available(
+        self, return_index: bool = False, timeout: Optional[float] = None
+    ):
+        deadline = None if timeout is None else time.time() + timeout
         # loop until the next instance is available
         while True:
             for i, instance in enumerate(self._instances):
@@ -807,7 +822,7 @@ class MapdlPool:
                         # double check that this instance is alive:
                         try:
                             instance.inquire("", "JOBNAME")
-                        except:
+                        except MapdlRuntimeError:
                             instance.exit()
                             continue
 
@@ -815,6 +830,20 @@ class MapdlPool:
                             return instance, i
                         else:
                             return instance
+
+            can_restart = self._active and getattr(self, "_pool_monitor_thread", None)
+            if not can_restart and not self._spawning:
+                if all(each is None or each._exited for each in self._instances):
+                    raise MapdlRuntimeError(
+                        "No MAPDL instances available: all instances have exited "
+                        "and the pool does not restart them."
+                    )
+
+            if deadline is not None and time.time() > deadline:
+                raise TimeoutError(
+                    f"No MAPDL instance became available within {timeout} seconds."
+                )
+            time.sleep(0.01)
 
     def __del__(self):
         self.exit()
