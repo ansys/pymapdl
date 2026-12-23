@@ -23,8 +23,10 @@
 """``pymapdl doctor`` sub-command implementation."""
 
 import contextlib
+import glob
 import io
 import os
+import socket
 import sys
 import tempfile
 from typing import List, NamedTuple, Optional
@@ -38,6 +40,11 @@ from ansys.mapdl.core.launcher.config import (
 )
 from ansys.mapdl.core.launcher.errors import ConfigurationError
 from ansys.mapdl.core.launcher.network import check_port_status
+from ansys.mapdl.core.licensing import LIC_FILE_ENVAR
+
+# FlexNet port used when a license entry gives only ``@host``.
+_DEFAULT_LICENSE_PORT = 1055
+_LICENSE_TIMEOUT = 3
 
 
 class DoctorCheck(NamedTuple):
@@ -53,12 +60,16 @@ class DoctorCheck(NamedTuple):
         What was found.
     hint : str, default: ""
         How to fix a failed check.
+    warning : bool, default: False
+        Whether a passed check still needs attention. Warnings do not change
+        the exit code.
     """
 
     name: str
     ok: bool
     detail: str
     hint: str = ""
+    warning: bool = False
 
 
 def doctor(
@@ -88,7 +99,8 @@ def doctor(
     Returns
     -------
     list of DoctorCheck
-        One result per check: executable, port and run folder.
+        One result per check: executable, port, run folder, lock files and
+        license server.
 
     Examples
     --------
@@ -101,6 +113,8 @@ def doctor(
         _check_exec_file(exec_file),
         _check_port(port),
         _check_run_location(run_location),
+        _check_lock_files(run_location),
+        _check_license_server(),
     ]
 
 
@@ -171,20 +185,76 @@ def _check_run_location(run_location: Optional[str]) -> DoctorCheck:
     return DoctorCheck("Run folder", True, f"{folder} is writable")
 
 
-def _marks(encoding: Optional[str]) -> tuple[str, str]:
-    """Return the pass and fail marks the output stream can encode."""
+def _check_lock_files(run_location: Optional[str]) -> DoctorCheck:
+    """Look for lock files left by a crashed MAPDL in the run folder."""
+    if not run_location:
+        return DoctorCheck(
+            "Lock files", True, "none (the launcher uses a new temporary folder)"
+        )
+
+    locks = sorted(glob.glob(os.path.join(run_location, "*.lock")))
+    if not locks:
+        return DoctorCheck("Lock files", True, "none")
+    return DoctorCheck(
+        "Lock files",
+        False,
+        "found " + ", ".join(locks),
+        "Stop the MAPDL using this folder, or delete the files if it crashed.",
+    )
+
+
+def _check_license_server() -> DoctorCheck:
+    """Check that the license servers in the license variable answer."""
+    value = os.environ.get(LIC_FILE_ENVAR, "").strip()
+    if not value:
+        # MAPDL also reads ansyslmd.ini, which PyMAPDL does not parse.
+        return DoctorCheck(
+            "License server",
+            True,
+            f"{LIC_FILE_ENVAR} is not set, so no server is checked",
+            "MAPDL may still find a server in ansyslmd.ini. If it does not, "
+            f"set {LIC_FILE_ENVAR} to <port>@<host>, for example 1055@licserver.",
+            warning=True,
+        )
+
+    tried = []
+    for entry in filter(None, value.split(os.pathsep)):
+        if "@" not in entry:
+            if os.path.isfile(entry):
+                return DoctorCheck("License server", True, f"license file {entry}")
+            tried.append(f"{entry} (no such file)")
+            continue
+
+        port_text, host = entry.split("@", 1)
+        try:
+            lic_port = int(port_text) if port_text else _DEFAULT_LICENSE_PORT
+            with socket.create_connection((host, lic_port), _LICENSE_TIMEOUT):
+                return DoctorCheck("License server", True, f"{entry} answers")
+        except (OSError, ValueError) as err:
+            tried.append(f"{entry} ({err})")
+
+    return DoctorCheck(
+        "License server",
+        False,
+        "no server answers: " + "; ".join(tried),
+        "Check the host and port, your network or VPN, and that the server runs.",
+    )
+
+
+def _marks(encoding: Optional[str]) -> tuple[str, str, str]:
+    """Return the pass, fail and warning marks the output stream can encode."""
     try:
         "✓✗".encode(encoding or "ascii")
     except (UnicodeEncodeError, LookupError):
-        return "OK", "FAIL"
-    return "✓", "✗"
+        return "OK", "FAIL", "WARN"
+    return "✓", "✗", "!"
 
 
 @click.command(
     short_help="Check why MAPDL might fail to launch, without launching it.",
-    help="""Check the MAPDL executable, the port and the run folder.
+    help="""Check the MAPDL executable, the port, the run folder, lock files and the license server.
 
-Exits with 1 when any check fails.
+Exits with 1 when any check fails. Warnings do not change the exit code.
 
 \b
 Examples:
@@ -232,13 +302,17 @@ def doctor_cli(
 
     silence_logging()
 
-    ok_mark, fail_mark = _marks(sys.stdout.encoding)
+    ok_mark, fail_mark, warn_mark = _marks(sys.stdout.encoding)
     checks = doctor(exec_file=exec_file, port=port, run_location=run_location)
     for check in checks:
-        mark = ok_mark if check.ok else fail_mark
-        color = "green" if check.ok else "red"
-        click.echo(f"{click.style(mark, fg=color)} {check.name}: {check.detail}")
         if not check.ok:
+            mark, color = fail_mark, "red"
+        elif check.warning:
+            mark, color = warn_mark, "yellow"
+        else:
+            mark, color = ok_mark, "green"
+        click.echo(f"{click.style(mark, fg=color)} {check.name}: {check.detail}")
+        if not check.ok or check.warning:
             click.echo(f"    Hint: {check.hint}")
 
     if not all(check.ok for check in checks):
