@@ -35,6 +35,10 @@ class _ExtendedLoadStepCommandsMixin(_ExtendedMixinBase):
     @wraps(_MapdlCore.lssolve)
     def lssolve(self, lsmin="", lsmax="", lsinc="", **kwargs):
         """Wraps LSSOLVE"""
-        with self.non_interactive:
+        progress = kwargs.pop("progress", None)
+        with (
+            self._progress_scope(progress),
+            self.non_interactive,
+        ):
             getattr(super(), "lssolve")(lsmin=lsmin, lsmax=lsmax, lsinc=lsinc, **kwargs)
         return self.last_response
