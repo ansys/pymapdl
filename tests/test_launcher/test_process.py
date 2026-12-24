@@ -22,6 +22,7 @@
 
 """Unit tests for launcher.process module."""
 
+import io
 import os
 from queue import Queue
 import subprocess
@@ -602,6 +603,7 @@ class TestWaitForProcessReady:
         mock_process = Mock()
         mock_process.poll.return_value = None
         mock_process.stdout = None
+        mock_process.stderr = None
 
         mock_monitor.return_value = (None, None)
 
@@ -634,6 +636,9 @@ class TestWaitForProcessReady:
         mock_process.poll.return_value = None
         mock_stdout = Mock()
         mock_process.stdout = mock_stdout
+        # A real stream: a Mock stderr never returns b"", so the drain thread
+        # would spin forever and fill memory.
+        mock_process.stderr = io.BytesIO(b"startup warning\n")
 
         mock_queue = Mock(spec=Queue)
         mock_thread = Mock()
@@ -652,12 +657,16 @@ class TestWaitForProcessReady:
         # The startup reader thread must be attached to the process so
         # downstream teardown logic can join it.
         assert mock_process._startup_stdout_thread is mock_thread
+        mock_process._startup_stderr_thread.join(timeout=5)
+        assert not mock_process._startup_stderr_thread.is_alive()
+        assert mock_process._startup_stderr_queue.get_nowait() == b"startup warning\n"
 
     def test_wait_for_process_ready_process_died(self):
         """Test handling process that died immediately."""
         mock_process = Mock()
         mock_process.poll.return_value = 1
         mock_process.stdout = None
+        mock_process.stderr = None
 
         with pytest.raises(MapdlDidNotStart) as exc_info:
             process.wait_for_process_ready(
