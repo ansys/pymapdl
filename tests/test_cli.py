@@ -156,13 +156,13 @@ def test_pymapdl_stop_instances(run_cli, mapping):
         mock_kill.side_effect = lambda *args, **kwargs: None  # avoid kill nothing
 
         if sum(mapping) == 0:
-            output = run_cli(f"stop --port {PORT1}")
+            output = run_cli(f"stop --port {PORT1}", expect_error=True)
             assert (
                 f"error: no ansys instances running on port {PORT1}" in output.lower()
             )
             mock_kill.assert_not_called()
 
-            output = run_cli(f"stop --all")
+            output = run_cli("stop --all", expect_error=True)
             assert f"error: no ansys instances have been found." in output.lower()
             mock_kill.assert_not_called()
 
@@ -1986,7 +1986,7 @@ def test_stop_all_kill_raises_no_such_process(run_cli):
             side_effect=psutil.NoSuchProcess(12345),
         ),
     ):
-        output = run_cli("stop --all")
+        output = run_cli("stop --all", expect_error=True)
     assert "error: no ansys instances have been found." in output.lower()
 
 
@@ -2007,7 +2007,7 @@ def test_stop_all_process_raises_during_iteration(run_cli):
         patch("psutil.pid_exists", return_value=True),
         patch("ansys.mapdl.core.launcher.connection._kill_process"),
     ):
-        output = run_cli("stop --all")
+        output = run_cli("stop --all", expect_error=True)
     assert "error: no ansys instances have been found." in output.lower()
 
 
@@ -2026,7 +2026,7 @@ def test_stop_port_kill_raises(run_cli):
             side_effect=psutil.NoSuchProcess(12345),
         ),
     ):
-        output = run_cli(f"stop --port {PORT1}")
+        output = run_cli(f"stop --port {PORT1}", expect_error=True)
     assert "error: no ansys instances running on port" in output.lower()
 
 
@@ -2096,8 +2096,34 @@ def test_stop_pid_kill_failed(run_cli):
         patch("psutil.Process", return_value=mock_proc),
         patch("ansys.mapdl.core.launcher.connection._kill_process"),
     ):
-        output = run_cli(f"stop --pid {pid}")
+        output = run_cli(f"stop --pid {pid}", expect_error=True)
     assert "could not be killed" in output.lower()
+
+
+@requires("click")
+@pytest.mark.parametrize(
+    "arguments,stopped",
+    [
+        ("stop --all", []),
+        (f"stop --port {PORT1}", []),
+        ("stop --pid 12345", []),
+        ("stop --pid 0", None),
+    ],
+)
+def test_stop_failure_exit_code(arguments, stopped):
+    """``pymapdl stop`` exits with 1 when it stops nothing or gets a bad argument."""
+    from click.testing import CliRunner
+
+    from ansys.mapdl.core.cli import main
+
+    side_effect = ValueError("bad argument") if stopped is None else None
+    with patch(
+        "ansys.mapdl.core.cli.stop.stop", return_value=stopped, side_effect=side_effect
+    ):
+        result = CliRunner().invoke(main, arguments.split(" "))
+
+    assert result.exit_code == 1, result.output
+    assert "ERROR" in result.output
 
 
 def test_kill_process():
