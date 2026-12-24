@@ -22,6 +22,7 @@
 
 """Unit tests for launcher.process module."""
 
+import io
 import os
 from queue import Queue
 import subprocess
@@ -602,6 +603,7 @@ class TestWaitForProcessReady:
         mock_process = Mock()
         mock_process.poll.return_value = None
         mock_process.stdout = None
+        mock_process.stderr = None
 
         mock_monitor.return_value = (None, None)
 
@@ -634,6 +636,9 @@ class TestWaitForProcessReady:
         mock_process.poll.return_value = None
         mock_stdout = Mock()
         mock_process.stdout = mock_stdout
+        # A real stream: a Mock stderr never returns b"", so the drain thread
+        # would spin forever and fill memory.
+        mock_process.stderr = io.BytesIO(b"startup warning\n")
 
         mock_queue = Mock(spec=Queue)
         mock_thread = Mock()
@@ -652,12 +657,16 @@ class TestWaitForProcessReady:
         # The startup reader thread must be attached to the process so
         # downstream teardown logic can join it.
         assert mock_process._startup_stdout_thread is mock_thread
+        mock_process._startup_stderr_thread.join(timeout=5)
+        assert not mock_process._startup_stderr_thread.is_alive()
+        assert mock_process._startup_stderr_queue.get_nowait() == b"startup warning\n"
 
     def test_wait_for_process_ready_process_died(self):
         """Test handling process that died immediately."""
         mock_process = Mock()
         mock_process.poll.return_value = 1
         mock_process.stdout = None
+        mock_process.stderr = None
 
         with pytest.raises(MapdlDidNotStart) as exc_info:
             process.wait_for_process_ready(
@@ -668,6 +677,33 @@ class TestWaitForProcessReady:
             )
 
         assert "died" in str(exc_info.value)
+
+    def test_wait_for_process_ready_drains_stderr(self, tmp_path):
+        """A child that fills its stderr pipe before starting is not blocked."""
+        child = (
+            "import sys, time\n"
+            "sys.stderr.write('E' * 1_000_000)\n"
+            "sys.stderr.flush()\n"
+            "open('file.err', 'w').close()\n"
+            "print('GRPC SERVER Server listening on 127.0.0.1:50052', flush=True)\n"
+            "time.sleep(30)\n"
+        )
+        proc = process._start_subprocess(
+            cmd=[sys.executable, "-c", child],
+            cwd=str(tmp_path),
+            env=os.environ.copy(),
+            output_file=None,
+        )
+        try:
+            process.wait_for_process_ready(
+                process=proc, run_location=str(tmp_path), timeout=10, cmd=["mapdl"]
+            )
+        finally:
+            proc.kill()
+            proc.wait(timeout=10)
+
+        assert (tmp_path / "file.err").exists()
+        assert proc._startup_stderr_queue is not None
 
 
 # ============================================================================

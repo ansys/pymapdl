@@ -282,6 +282,11 @@ def wait_for_process_ready(
     stdout_queue, stdout_monitor_thread = _monitor_stdout(process.stdout)
     process._startup_stdout_thread = stdout_monitor_thread  # type: ignore[attr-defined]
 
+    # Drain stderr too so a full pipe cannot block MAPDL; the client reuses it.
+    stderr_queue, stderr_thread = _create_queue_for_std(process.stderr)
+    process._startup_stderr_queue = stderr_queue  # type: ignore[attr-defined]
+    process._startup_stderr_thread = stderr_thread  # type: ignore[attr-defined]
+
     # Check process alive
     check_process_is_alive(process, run_location)
 
