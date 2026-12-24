@@ -162,7 +162,7 @@ def test_pymapdl_stop_instances(run_cli, mapping):
             )
             mock_kill.assert_not_called()
 
-            output = run_cli(f"stop --all", expect_error=True)
+            output = run_cli("stop --all", expect_error=True)
             assert f"error: no ansys instances have been found." in output.lower()
             mock_kill.assert_not_called()
 
