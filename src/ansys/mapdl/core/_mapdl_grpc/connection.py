@@ -22,6 +22,7 @@
 
 """Channel creation, transport configuration and connection attempts."""
 
+import atexit
 import os
 from pathlib import Path, PurePath, PurePosixPath
 import re
@@ -42,6 +43,31 @@ from ansys.mapdl.core.errors import (
 )
 
 from . import _GrpcMixinBase
+
+# Instances that subscribed to a gRPC channel, closed at exit by
+# '_close_grpc_channels_at_exit'. Weak, so it never keeps an instance alive.
+# Keyed by 'id()' so subclasses with '__hash__ = None' can still register.
+_SUBSCRIBED_INSTANCES: "weakref.WeakValueDictionary[int, _GrpcMixinBase]" = (
+    weakref.WeakValueDictionary()
+)
+
+
+@atexit.register
+def _close_grpc_channels_at_exit() -> None:
+    """Close the gRPC channel of every live instance before finalization.
+
+    Closing a subscribed channel waits for its ``_poll_connectivity`` daemon
+    thread, which can no longer run once interpreter finalization has started.
+    A channel closed or garbage-collected from ``MapdlGrpc.__del__`` at
+    that point hangs the interpreter forever (#4910). ``atexit`` callbacks run
+    before that, while daemon threads still run. Only the client side is
+    released: ``__del__`` still applies ``cleanup_on_exit`` to MAPDL later.
+    """
+    for mapdl in list(_SUBSCRIBED_INSTANCES.values()):
+        try:
+            mapdl._close_grpc_channel(exiting=True)
+        except Exception:  # nosec B110 - best effort, keep closing the others
+            pass
 
 
 class _GrpcConnectionMixin(_GrpcMixinBase):
@@ -339,6 +365,7 @@ class _GrpcConnectionMixin(_GrpcMixinBase):
         self._connectivity_callback = connectivity_callback
 
         # Subscribe to channel state changes
+        _SUBSCRIBED_INSTANCES[id(self)] = self
         self._channel.subscribe(connectivity_callback, try_to_connect=True)
 
     def _multi_connect(self, n_attempts=5, timeout=15):
