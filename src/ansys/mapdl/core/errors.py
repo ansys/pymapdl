@@ -22,8 +22,10 @@
 
 """PyMAPDL specific errors"""
 
+from collections.abc import Iterable, Iterator
 from enum import Enum
 from functools import cache, wraps
+from itertools import chain
 import os
 import pathlib
 import re
@@ -40,6 +42,7 @@ import grpc
 import psutil
 
 from ansys.mapdl.core import LOG as logger
+from ansys.mapdl.core._mapdl_core.constants import _PERMITTED_ERRORS
 
 SIGINT_TRACKER: List[bool] = []
 
@@ -61,8 +64,9 @@ ERROR_FILE_TAIL_BYTES = 4096
 ERROR_FILE_TAIL_LINES = 20
 # In distributed mode, at most this many 'JOBNAMEx.err' files (x > 0) are shown.
 ERROR_FILE_MAX_WORKER_FILES = 3
-# Headers of the messages that make a 'JOBNAMEx.err' file (x > 0) worth showing.
+# MAPDL uses the same headers in command output and error files.
 ERROR_FILE_HEADERS = ("*** FATAL ***", "*** ERROR ***")
+_MESSAGE_HEADER_RE = re.compile(r"\*\*\* [A-Z]+ \*\*\*")
 
 
 LOCKFILE_MSG: str = """
@@ -688,23 +692,54 @@ def retrieve_mapdl_from_args(args: tuple[Any, ...]) -> "MapdlGrpc":
     return mapdl
 
 
+def _parse_mapdl_errors(
+    lines: Iterable[str], *, on_permitted: Callable[[str], None] | None = None
+) -> Iterator[str]:
+    """Yield each non-permitted MAPDL error or fatal message in order."""
+    block: list[str] = []
+    # A final blank line closes a message even if MAPDL stopped mid-output.
+    for line in chain(lines, ("",)):
+        line = line.rstrip()
+        stripped = line.lstrip()
+        if block and stripped and not _MESSAGE_HEADER_RE.match(stripped):
+            block.append(line)
+            continue
+
+        if block:
+            message = "\n".join(block)
+            if any(re.match(pattern, message) for pattern in _PERMITTED_ERRORS):
+                if on_permitted is not None:
+                    on_permitted(message)
+            else:
+                yield message
+        block = [stripped] if stripped.startswith(ERROR_FILE_HEADERS) else []
+
+
 def _read_error_file_tail(
-    path: pathlib.Path, max_bytes: int, max_lines: int
-) -> List[str]:
-    """Return the last non-empty lines of an error file, or an empty list if it cannot be read."""
+    path: pathlib.Path, max_bytes: int, *, raw_fallback: bool = False
+) -> list[str]:
+    """Return non-empty diagnostic lines from the bounded tail of an error file."""
+    if max_bytes <= 0:
+        return []
+
     try:
         with open(path, "rb") as fid:
             fid.seek(0, os.SEEK_END)
             size = fid.tell()
-            fid.seek(max(0, size - max_bytes))
-            content = fid.read()
+            # Inspect the preceding byte so a quoted header cannot start a message.
+            fid.seek(max(0, size - max_bytes - 1))
+            starts_mid_line = size > max_bytes and fid.read(1) not in (b"\r", b"\n")
+            content = fid.read(max_bytes)
     except OSError:
         return []
 
     lines = content.decode("latin-1").splitlines()
-    if size > max_bytes and lines:
-        lines = lines[1:]  # The first line is probably incomplete.
-    return [line.rstrip() for line in lines if line.strip()][-max_lines:]
+    if starts_mid_line:
+        lines = lines[1:]
+    messages = list(_parse_mapdl_errors(lines))
+    if raw_fallback and not messages:
+        return [line.rstrip() for line in lines if line.strip()]
+    return [line for message in messages for line in message.splitlines()]
 
 
 def _get_error_file_tail(
@@ -718,14 +753,16 @@ def _get_error_file_tail(
     When the MAPDL process dies, the reason is often written only to its error
     file, for example a license limit exceeded while meshing. This function
     reads the end of that file so the reason can be added to the exception
-    message.
+    message. If no reportable message remains in the main file, its raw
+    tail is shown to preserve diagnostics such as a traceback.
 
     The main error file is ``JOBNAME.err``, or ``JOBNAME0.err`` in distributed
     mode (the most recent one if both exist). In distributed mode, each process
     also writes its own ``JOBNAMEx.err`` file, where ``x`` is the process
     number, and an error in one of them might not reach ``JOBNAME0.err``.
     Those files are shown too, but only if their end contains an error or a
-    fatal error. Files with a fatal error are shown first.
+    fatal error. Files with a fatal error are shown first. If later errors
+    would hide the last fatal header, the worker excerpt starts there.
 
     The files are found with :meth:`MapdlGrpc._error_files`, which only uses
     cached attributes of the instance, because the MAPDL process cannot be
@@ -736,7 +773,8 @@ def _get_error_file_tail(
     mapdl : MapdlGrpc
         MAPDL instance whose process has died.
     max_bytes : int, default: 4096
-        Number of bytes read from the end of each error file.
+        Number of bytes considered from the end of each error file. An extra
+        byte is read when needed to check the first line boundary.
     max_lines : int, default: 20
         Maximum number of non-empty lines shown from each error file.
     max_worker_files : int, default: 3
@@ -757,7 +795,7 @@ def _get_error_file_tail(
       *** FATAL ***
       ...
     """
-    if not getattr(mapdl, "_local", False):
+    if max_lines <= 0 or not getattr(mapdl, "_local", False):
         return ""
 
     try:
@@ -768,18 +806,22 @@ def _get_error_file_tail(
 
     sections = []
     if main_file is not None:
-        lines = _read_error_file_tail(main_file, max_bytes, max_lines)
+        lines = _read_error_file_tail(main_file, max_bytes, raw_fallback=True)
         if lines:
             sections.append((main_file, lines))
 
     failed_workers = []
     for rank, path in worker_files:
-        lines = _read_error_file_tail(path, max_bytes, max_lines)
-        has_fatal = any("*** FATAL ***" in line for line in lines)
-        if has_fatal or any(
-            header in line for line in lines for header in ERROR_FILE_HEADERS
-        ):
-            failed_workers.append((not has_fatal, rank, path, lines))
+        lines = _read_error_file_tail(path, max_bytes)
+        if not lines:
+            continue
+        last_fatal = max(
+            (i for i, line in enumerate(lines) if line.startswith("*** FATAL ***")),
+            default=-1,
+        )
+        if 0 <= last_fatal < len(lines) - max_lines:
+            lines = lines[last_fatal : last_fatal + max_lines]
+        failed_workers.append((last_fatal < 0, rank, path, lines))
     # Fatal errors first, then by process number.
     failed_workers.sort(key=lambda item: item[:2])
     sections.extend(
@@ -788,7 +830,7 @@ def _get_error_file_tail(
 
     message = ""
     for path, lines in sections:
-        body = "\n".join(f"  {line}" for line in lines)
+        body = "\n".join(f"  {line}" for line in lines[-max_lines:])
         message += f"Last lines of the MAPDL error file '{path.as_posix()}':\n{body}\n"
 
     not_shown = [path.name for _, _, path, _ in failed_workers[max_worker_files:]]
