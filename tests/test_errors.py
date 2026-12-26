@@ -100,6 +100,17 @@ empty_log = """
 """
 
 
+@pytest.fixture
+def command_client():
+    """Run both command error handlers without starting MAPDL."""
+    client = MagicMock(spec=MapdlGrpc)
+    client.name = "test"
+    client._log = MagicMock()
+    client._raise_output_errors = MethodType(MapdlGrpc._raise_output_errors, client)
+    client._raise_errors = MethodType(MapdlGrpc._raise_errors, client)
+    return client
+
+
 @pytest.mark.parametrize(
     "response,expected_error",
     [
@@ -120,12 +131,47 @@ empty_log = """
         ),
     ],
 )
-def test_raise_output_errors(mapdl, cleared, response, expected_error):
+def test_raise_output_errors(command_client, response, expected_error):
     if expected_error:
         with pytest.raises(expected_error):
-            mapdl._raise_output_errors(response)
+            command_client._raise_output_errors(response)
     else:
-        mapdl._raise_output_errors(response)
+        command_client._raise_output_errors(response)
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "\n\n *** ERROR *** CP= 2\nSecond message.",
+        "\n *** FATAL *** CP= 2\nSecond message.",
+        "\r\n *** WARNING ***\r\nDebug results only.",
+        "\n *** NOTE ***\nMore output.",
+        "\n   \nUnrelated output.",
+        "",
+    ],
+)
+def test_raise_only_first_message(command_client, suffix):
+    first = "*** ERROR *** CP= 1\nFirst message.\nRun terminated."
+    with pytest.raises(MapdlRuntimeError) as exc:
+        command_client._raise_errors("Output\n " + first + suffix)
+    assert str(exc.value).strip() == "Error in instance test\n\n" + first
+
+
+@pytest.mark.parametrize(
+    "permitted",
+    [
+        "Element 12 is highly distorted.",
+        "Element 12 is turning inside out.",
+        "The distributed memory parallel solution does not support KRYLOV method",
+    ],
+)
+def test_permitted_error_does_not_hide_next_error(command_client, permitted):
+    first = "*** ERROR *** CP= 1\n" + permitted
+    second = "*** ERROR *** CP= 2\nSolution not converged."
+    with pytest.raises(MapdlRuntimeError, match="Solution not converged") as exc:
+        command_client._raise_errors(first + "\n\n" + second)
+    assert permitted not in str(exc.value)
+    command_client._log.warning.assert_called_once_with("PERMITTED ERROR: " + first)
 
 
 def get_error_classes():
@@ -152,18 +198,18 @@ def test_exception_classes(error_class):
         raise error_class(message)
 
 
-def test_error_handler(mapdl, cleared):
+def test_error_handler(command_client):
     text = "is not a recognized"
     with pytest.raises(MapdlInvalidRoutineError, match="recognized"):
-        mapdl._raise_errors(text)
+        command_client._raise_errors(text)
 
     text = "command is ignored"
     with pytest.raises(MapdlCommandIgnoredError, match="ignored"):
-        mapdl._raise_errors(text)
+        command_client._raise_errors(text)
 
     text = "*** ERROR ***\n This is my own errorrrr"
     with pytest.raises(MapdlRuntimeError, match="errorrrr"):
-        mapdl._raise_errors(text)
+        command_client._raise_errors(text)
 
 
 @pytest.mark.parametrize(
@@ -384,7 +430,7 @@ def test_protect_grpc_future_cancelled_error_alive_process_skips_error_file(
         raising(mock_mapdl)
 
     assert "The MAPDL process is still running" in str(excinfo.value)
-    assert "128000" not in str(excinfo.value)
+    assert "supports (128000) has been exceeded." not in str(excinfo.value)
 
 
 def test_protect_grpc_future_cancelled_error_process_check_fails(tmp_path):
@@ -476,6 +522,48 @@ NODE_LIMIT_ERROR = (
 )
 
 
+def test_raise_fatal_without_error_header(command_client):
+    with pytest.raises(MapdlRuntimeError, match="128000"):
+        command_client._raise_errors(NODE_LIMIT_ERROR)
+
+
+def test_command_and_file_strip_padding(command_client, tmp_path):
+    text = " *** ERROR ***   \r\n  Step failed.   \r\n    Details.   "
+    expected = "*** ERROR ***\n  Step failed.\n    Details."
+    with pytest.raises(MapdlRuntimeError) as exc:
+        command_client._raise_errors(text)
+    assert str(exc.value) == "\n\nError in instance test\n\n" + expected
+    (tmp_path / "file.err").write_bytes(text.encode("latin-1"))
+    tail = _get_error_file_tail(_dead_mapdl(tmp_path))
+    assert tail.splitlines()[1:] == ["  " + line for line in expected.splitlines()]
+
+
+def test_long_message_and_embedded_header(command_client):
+    """A quoted header in the body does not break a long diagnostic."""
+    body = "Details\n" * 25 + "The string *** ERROR *** is quoted.\nLast line."
+    with pytest.raises(MapdlRuntimeError) as exc:
+        command_client._raise_errors("*** ERROR ***\n" + body)
+    assert body in str(exc.value)
+
+
+def test_quoted_header_in_normal_output(command_client):
+    command_client._raise_errors("Printing the text *** FATAL *** for reference.")
+
+
+def test_warning_does_not_trigger_error_parser(command_client):
+    with patch.object(command_client, "_raise_output_errors") as handler:
+        command_client._raise_errors(" *** WARNING ***\nCheck results.")
+        handler.assert_not_called()
+
+
+def test_fatal_quoting_permitted_error_still_raises(command_client):
+    text = (
+        "*** FATAL ***\nPrevious message: *** ERROR ***\nElement is highly distorted."
+    )
+    with pytest.raises(MapdlRuntimeError, match="FATAL"):
+        command_client._raise_errors(text)
+
+
 def _dead_mapdl(path, local=True, jobname="file"):
     """Mock of a MAPDL instance whose process has died."""
     mapdl = MagicMock(spec=MapdlGrpc)
@@ -505,8 +593,97 @@ class TestGetErrorFileTail:
         assert "supports (128000) has been exceeded." in tail
         assert "file.err" in tail
         body = tail.splitlines()[1:]
-        assert len(body) == errors.ERROR_FILE_TAIL_LINES
+        assert len(body) == len(NODE_LIMIT_ERROR.splitlines())
         assert body[-1].strip() == "supports (128000) has been exceeded."
+
+    def test_raw_tail_without_recognizable_header(self, tmp_path):
+        """Keep the bounded raw tail if the byte limit cut off the header."""
+        content = "*** ERROR ***\n" + "debug line\n" * 500 + "Traceback details\n"
+        (tmp_path / "file.err").write_text(content, encoding="latin-1")
+        tail = _get_error_file_tail(_dead_mapdl(tmp_path))
+        body = tail.splitlines()[1:]
+        assert len(body) == errors.ERROR_FILE_TAIL_LINES
+        assert body[-1].strip() == "Traceback details"
+
+    def test_multiple_errors_and_fatal(self, tmp_path):
+        content = (
+            error_highly_distorted
+            + "*** ERROR *** CP= 2\nSolution not converged.\n\n"
+            + "Debug output\n *** WARNING ***\nNot for reporting.\n"
+            + NODE_LIMIT_ERROR
+        )
+        (tmp_path / "file.err").write_text(content, encoding="latin-1")
+        tail = _get_error_file_tail(_dead_mapdl(tmp_path))
+        assert tail.index("Solution not converged.") < tail.index("128000")
+        assert "highly distorted" not in tail
+        assert "Debug output" not in tail
+        assert "WARNING" not in tail
+
+    def test_worker_with_only_permitted_errors_is_ignored(self, tmp_path):
+        (tmp_path / "file1.err").write_text(error_highly_distorted, encoding="latin-1")
+        assert _get_error_file_tail(_dead_mapdl(tmp_path)) == ""
+
+    @pytest.mark.parametrize(
+        "suffix", ["", "forrtl: severe (174): SIGSEGV", "*** WARNING ***\nCheck mesh."]
+    )
+    def test_main_file_falls_back_after_permitted_error(self, tmp_path, suffix):
+        content = error_highly_distorted + suffix
+        (tmp_path / "file.err").write_text(content, encoding="latin-1")
+        tail = _get_error_file_tail(_dead_mapdl(tmp_path))
+        assert tail.splitlines()[1:] == [
+            "  " + line for line in content.splitlines() if line.strip()
+        ]
+
+    def test_worker_quoted_header_at_byte_limit(self, tmp_path):
+        data = b" *** ERROR *** is quoted.\nStill benign.\n"
+        (tmp_path / "file1.err").write_bytes(b"Log says:" + data)
+        assert _get_error_file_tail(_dead_mapdl(tmp_path), max_bytes=len(data)) == ""
+
+    @pytest.mark.parametrize("newline", [b"\n", b"\r\n", b"\r"])
+    def test_main_file_complete_line_at_byte_limit(self, tmp_path, newline):
+        data = b"Traceback details\nLast line.\n"
+        (tmp_path / "file.err").write_bytes(b"Earlier output" + newline + data)
+        tail = _get_error_file_tail(_dead_mapdl(tmp_path), max_bytes=len(data))
+        assert tail.splitlines()[1:] == ["  Traceback details", "  Last line."]
+
+    @pytest.mark.parametrize("limit", [0, -1])
+    def test_nonpositive_limits_show_nothing(self, tmp_path, limit):
+        (tmp_path / "file.err").write_text(NODE_LIMIT_ERROR, encoding="latin-1")
+        assert _get_error_file_tail(_dead_mapdl(tmp_path), max_bytes=limit) == ""
+        assert _get_error_file_tail(_dead_mapdl(tmp_path), max_lines=limit) == ""
+
+    def test_worker_fatal_remains_visible_after_followup_errors(self, tmp_path):
+        followup = "*** ERROR ***\nSecondary error.\n"
+        (tmp_path / "file1.err").write_text(followup, encoding="latin-1")
+        (tmp_path / "file2.err").write_text(
+            NODE_LIMIT_ERROR + followup * 25, encoding="latin-1"
+        )
+        tail = _get_error_file_tail(_dead_mapdl(tmp_path), max_worker_files=1)
+        assert "file2.err':" in tail
+        assert "*** FATAL ***" in tail
+        assert "supports (128000) has been exceeded." in tail
+        assert "Other MAPDL error files with errors: file1.err" in tail
+        assert len(tail.splitlines()[1:-1]) <= errors.ERROR_FILE_TAIL_LINES
+
+    def test_worker_header_exactly_at_byte_limit(self, tmp_path):
+        data = NODE_LIMIT_ERROR.encode("latin-1")
+        (tmp_path / "file1.err").write_bytes(b"Earlier output\n" + data)
+        tail = _get_error_file_tail(_dead_mapdl(tmp_path), max_bytes=len(data))
+        assert "128000" in tail
+        assert "Earlier output" not in tail
+
+    def test_raw_traceback_with_quoted_header(self, tmp_path):
+        content = "Traceback\nValueError: expected *** ERROR *** marker"
+        (tmp_path / "file.err").write_text(content, encoding="latin-1")
+        tail = _get_error_file_tail(_dead_mapdl(tmp_path))
+        assert "Traceback" in tail
+        assert "ValueError" in tail
+
+    def test_parsed_tail_respects_line_limit(self, tmp_path):
+        (tmp_path / "file.err").write_text(NODE_LIMIT_ERROR, encoding="latin-1")
+        tail = _get_error_file_tail(_dead_mapdl(tmp_path), max_lines=2)
+        assert len(tail.splitlines()[1:]) == 2
+        assert "128000" in tail
 
     def test_short_file_is_returned_whole(self, tmp_path):
         """A file shorter than the limit is returned without dropping its first line."""
@@ -709,7 +886,7 @@ def test_handle_generic_grpc_error_alive_mapdl_does_not_read_error_file(tmp_path
     with pytest.raises(MapdlRuntimeError) as excinfo:
         handle_generic_grpc_error(_grpc_error(), run, (mapdl, "VSWEEP,3"), {})
 
-    assert "128000" not in str(excinfo.value)
+    assert "supports (128000) has been exceeded." not in str(excinfo.value)
     mapdl.exit.assert_not_called()
 
 

@@ -47,6 +47,7 @@ from ansys.mapdl.core.commands import (
     inject_docs,
 )
 from ansys.mapdl.core.errors import (
+    ERROR_FILE_HEADERS,
     ComponentNoData,
     MapdlCommandBlockedError,
     MapdlCommandIgnoredError,
@@ -54,6 +55,7 @@ from ansys.mapdl.core.errors import (
     MapdlFileNotFoundError,
     MapdlInvalidRoutineError,
     MapdlRuntimeError,
+    _parse_mapdl_errors,
 )
 from ansys.mapdl.core.mapdl_types import MapdlFloat
 from ansys.mapdl.core.misc import random_string
@@ -65,7 +67,7 @@ if TYPE_CHECKING:  # pragma: no cover
 
 from ansys.mapdl.core.constants import MAX_PARAM_CHARS
 
-from .constants import _PERMITTED_ERRORS, INVAL_COMMANDS, INVAL_COMMANDS_SILENT
+from .constants import INVAL_COMMANDS, INVAL_COMMANDS_SILENT
 
 
 def parse_to_short_cmd(command):
@@ -810,7 +812,7 @@ class _CoreExecutionMixin(_CoreMixinBase):
             warn(text, UserWarning)
 
         # flag errors
-        if "*** ERROR ***" in flat_text:
+        if any(header in flat_text for header in ERROR_FILE_HEADERS):
             self._raise_output_errors(text)
 
     def _raise_output_errors(self, response):
@@ -826,68 +828,11 @@ class _CoreExecutionMixin(_CoreMixinBase):
         MapdlRuntimeError
             For most of the errors.
         """
-        # The logic is to iterate for each line. If the error header is found,
-        # we analyse the following 'lines_number' in other to get the full error method.
-        # Then with regex, we collect the error message, and raise it.
-        for index, each_line in enumerate(response.splitlines()):
-            if "*** ERROR ***" in each_line:
-                error_is_fine = False
-
-                # Extracting only the first 'lines_number' lines.
-                # This is important. Regex has problems parsing long messages.
-                lines_number = 20
-                if len(response.splitlines()) <= lines_number:
-                    partial_output = response
-                else:
-                    partial_output = "\n".join(
-                        response.splitlines()[index : (index + lines_number)]
-                    )
-
-                # Find the error message.
-                # Either ends with the beginning of another error message or with double empty line.
-                error_message = re.search(
-                    r"(\*\*\* ERROR \*\*\*.*?).*(?=\*\*\*|.*\n\n)",  # we might consider to use only one \n.
-                    partial_output,
-                    re.DOTALL,
-                )
-
-                if not error_message:
-                    # Since we couldn't find an error message, the full partial message (10 lines) is analysed
-                    self._log.debug(
-                        f"PyMAPDL could not identify the error message, the full partial message ({lines_number} lines) is analysed"
-                    )
-                    error_message = partial_output
-                else:
-                    # Catching only the first error.
-                    error_message = error_message.group(0)
-
-                # Trimming empty lines
-                error_message = "\n".join(
-                    [each for each in error_message.splitlines() if each]
-                )
-
-                # Checking for permitted error.
-                for each_error in _PERMITTED_ERRORS:
-                    permited_error_message = re.search(each_error, error_message)
-
-                    if permited_error_message:
-                        error_is_fine = True
-                        break
-
-                # Raising errors
-                if error_is_fine:
-                    self._log.warning(
-                        "PERMITTED ERROR: " + permited_error_message.string
-                    )
-                    continue
-                else:
-                    # We don't need to log exception because they already included in the main logger.
-                    # logger.error(response)
-                    # However, exceptions are recorded in the global logger which do not record
-                    # information of the instances name, hence we edit the error message.
-                    raise MapdlRuntimeError(
-                        f"\n\nError in instance {self.name}\n\n" + error_message
-                    )
+        for message in _parse_mapdl_errors(
+            response.splitlines(),
+            on_permitted=lambda msg: self._log.warning("PERMITTED ERROR: " + msg),
+        ):
+            raise MapdlRuntimeError(f"\n\nError in instance {self.name}\n\n{message}")
 
     def _check_parameter_name(self, param_name):
         """Checks if a parameter name is allowed or not."""
