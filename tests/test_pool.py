@@ -40,7 +40,7 @@ else:
     EXEC_FILE = os.environ.get("PYMAPDL_MAPDL_EXEC")
 
 from ansys.mapdl.core import Mapdl, MapdlPool, examples
-from ansys.mapdl.core.errors import VersionError
+from ansys.mapdl.core.errors import MapdlRuntimeError, VersionError
 from ansys.mapdl.core.launcher import LOCALHOST, MAPDL_DEFAULT_PORT
 from ansys.mapdl.core.launcher.models import PortStatus
 from conftest import QUICK_LAUNCH_SWITCHES, VALID_PORTS, NullContext, requires
@@ -311,6 +311,50 @@ class TestMapdlPool:
 
         messages = [call.args[0] for call in mock_log.error.call_args_list]
         assert any("exit failed" in message for message in messages)
+
+    def test_next_available_raises_when_all_exited_without_restart(self, tmp_path):
+        with patch("ansys.mapdl.core.pool.launch_mapdl", fake_launch_mapdl):
+            pool = MapdlPool(
+                2,
+                run_location=str(tmp_path),
+                port=[51100, 51101],
+                exec_file=FAKE_EXEC_FILE,
+                start_instance=True,
+                wait=True,
+                progress_bar=False,
+                restart_failed=False,
+            )
+        for instance in pool._instances:
+            instance.exit()
+
+        # Run in a thread so a hang fails this test instead of the session.
+        errors = []
+
+        def call():
+            try:
+                pool.next_available()
+            except MapdlRuntimeError as e:
+                errors.append(e)
+
+        thread = threading.Thread(target=call, daemon=True)
+        thread.start()
+        thread.join(5)
+        hung = thread.is_alive()
+        if hung:
+            # Release the busy loop so it does not starve the test report.
+            pool._instances[0]._exited = False
+            thread.join(5)
+        assert not hung, "next_available() hung"
+        assert "No MAPDL instances" in str(errors[0])
+
+    def test_next_available_timeout(self, fake_pool):
+        for instance in fake_pool:
+            instance.locked = True
+
+        start = time.time()
+        with pytest.raises(TimeoutError):
+            fake_pool.next_available(timeout=0.3)
+        assert time.time() - start < 3
 
     def test_exit_during_respawn_does_not_orphan_instance(self, fake_pool):
         pool = fake_pool
