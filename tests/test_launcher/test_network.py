@@ -23,6 +23,7 @@
 """Unit tests for launcher.network module."""
 
 import os
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import psutil
@@ -165,79 +166,120 @@ class TestCheckPortSocket:
 class TestGetProcessAtPort:
     """Tests for get_process_at_port function."""
 
+    @staticmethod
+    def _listen(port, pid=1234):
+        return SimpleNamespace(
+            laddr=SimpleNamespace(ip="127.0.0.1", port=port),
+            status=psutil.CONN_LISTEN,
+            pid=pid,
+        )
+
     def test_get_process_at_port_found(self):
         """Test finding a process at a port."""
         mock_proc = MagicMock(spec=psutil.Process)
-        mock_conn = MagicMock()
-        mock_conn.laddr.port = 50052
 
-        mock_proc.net_connections.return_value = [mock_conn]
-
-        with patch("psutil.process_iter") as mock_iter:
-            mock_iter.return_value = [mock_proc]
-
+        with (
+            patch("psutil.net_connections", return_value=[self._listen(50052)]),
+            patch("psutil.Process", return_value=mock_proc) as mock_process,
+        ):
             result = get_process_at_port(50052)
             assert result == mock_proc
+            mock_process.assert_called_once_with(1234)
 
     def test_get_process_at_port_not_found(self):
         """Test when no process is found at port."""
-        mock_proc = MagicMock(spec=psutil.Process)
-        mock_conn = MagicMock()
-        mock_conn.laddr.port = 50053
-
-        mock_proc.net_connections.return_value = [mock_conn]
-
-        with patch("psutil.process_iter") as mock_iter:
-            mock_iter.return_value = [mock_proc]
-
+        with patch("psutil.net_connections", return_value=[self._listen(50053)]):
             result = get_process_at_port(50052)
             assert result is None
 
     def test_get_process_at_port_access_denied(self):
         """Test handling AccessDenied exception."""
-        mock_proc = MagicMock(spec=psutil.Process)
-        mock_proc.net_connections.side_effect = psutil.AccessDenied()
-
-        with patch("psutil.process_iter") as mock_iter:
-            mock_iter.return_value = [mock_proc]
-
+        with patch("psutil.net_connections", side_effect=psutil.AccessDenied()):
             result = get_process_at_port(50052)
             assert result is None
 
     def test_get_process_at_port_no_such_process(self):
         """Test handling NoSuchProcess exception."""
-        mock_proc = MagicMock(spec=psutil.Process)
-        mock_proc.net_connections.side_effect = psutil.NoSuchProcess(999)
+        with (
+            patch("psutil.net_connections", return_value=[self._listen(50052, 999)]),
+            patch("psutil.Process", side_effect=psutil.NoSuchProcess(999)),
+        ):
+            result = get_process_at_port(50052)
+            assert result is None
 
-        with patch("psutil.process_iter") as mock_iter:
-            mock_iter.return_value = [mock_proc]
-
+    def test_get_process_at_port_unknown_pid(self):
+        """Test a listening socket whose owner pid is not reported."""
+        with patch("psutil.net_connections", return_value=[self._listen(50052, None)]):
             result = get_process_at_port(50052)
             assert result is None
 
     def test_get_process_at_port_multiple_connections(self):
-        """Test with process having multiple connections."""
+        """Test with several listening sockets."""
         mock_proc = MagicMock(spec=psutil.Process)
-        mock_conn1 = MagicMock()
-        mock_conn1.laddr.port = 50051
-        mock_conn2 = MagicMock()
-        mock_conn2.laddr.port = 50052
+        conns = [self._listen(50051, 1), self._listen(50052, 2)]
 
-        mock_proc.net_connections.return_value = [mock_conn1, mock_conn2]
-
-        with patch("psutil.process_iter") as mock_iter:
-            mock_iter.return_value = [mock_proc]
-
+        with (
+            patch("psutil.net_connections", return_value=conns),
+            patch("psutil.Process", return_value=mock_proc) as mock_process,
+        ):
             result = get_process_at_port(50052)
             assert result == mock_proc
+            mock_process.assert_called_once_with(2)
 
     def test_get_process_at_port_empty_process_list(self):
-        """Test with no processes."""
-        with patch("psutil.process_iter") as mock_iter:
-            mock_iter.return_value = []
-
+        """Test with no connections."""
+        with patch("psutil.net_connections", return_value=[]):
             result = get_process_at_port(50052)
             assert result is None
+
+
+class TestGetProcessAtPortListenOnly:
+    """Only listening sockets mark a port as used, from one connection listing."""
+
+    @staticmethod
+    def _patch_system(conns):
+        procs = {}
+        for conn in conns:
+            proc = MagicMock(spec=psutil.Process)
+            proc.pid = conn.pid
+            proc.net_connections.return_value = [conn]
+            procs[conn.pid] = proc
+        return procs, (
+            patch("psutil.process_iter", return_value=list(procs.values())),
+            patch("psutil.net_connections", return_value=conns),
+            patch("psutil.Process", side_effect=lambda pid: procs[pid]),
+        )
+
+    @staticmethod
+    def _conn(port, status, pid):
+        return SimpleNamespace(
+            laddr=SimpleNamespace(ip="127.0.0.1", port=port), status=status, pid=pid
+        )
+
+    def test_established_client_socket_does_not_mark_port_busy(self):
+        conns = [self._conn(50052, psutil.CONN_ESTABLISHED, 1234)]
+        _, (p_iter, p_conns, p_proc) = self._patch_system(conns)
+        with p_iter, p_conns, p_proc:
+            assert get_process_at_port(50052) is None
+
+    def test_listening_socket_marks_port_busy(self):
+        conns = [self._conn(50052, psutil.CONN_LISTEN, 1234)]
+        procs, (p_iter, p_conns, p_proc) = self._patch_system(conns)
+        with p_iter, p_conns, p_proc:
+            assert get_process_at_port(50052) is procs[1234]
+
+    def test_connections_listed_once_per_check(self):
+        conns = [
+            self._conn(50060, psutil.CONN_ESTABLISHED, 1),
+            self._conn(50061, psutil.CONN_ESTABLISHED, 2),
+            self._conn(50052, psutil.CONN_LISTEN, 3),
+        ]
+        procs, (p_iter, p_conns, p_proc) = self._patch_system(conns)
+        with p_iter, p_conns as mock_net_connections, p_proc:
+            assert get_process_at_port(50052) is procs[3]
+        mock_net_connections.assert_called_once_with("tcp")
+        for proc in procs.values():
+            proc.net_connections.assert_not_called()
 
 
 class TestIsMapdlProcess:
