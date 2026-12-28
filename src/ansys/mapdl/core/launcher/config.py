@@ -393,16 +393,16 @@ def resolve_launch_config(
 
     # When starting a new instance and the user did not explicitly request a
     # specific port (neither via the argument nor PYMAPDL_PORT env var),
-    # automatically find the next available port if the default is already
-    # occupied.
+    # reserve the first available port from the default, so parallel
+    # launches in this process do not pick the same one.
     _port_explicitly_set = port is not None or bool(os.getenv("PYMAPDL_PORT"))
     if resolved_start_instance and not _port_explicitly_set:
         try:
-            from .network import check_port_status, find_available_port
+            from .network import find_available_port
 
-            _status = check_port_status(resolved_port)
-            if not _status.available:
-                resolved_port = find_available_port(start_port=resolved_port)
+            default_port = resolved_port
+            resolved_port = find_available_port(start_port=resolved_port)
+            if resolved_port != default_port:
                 LOG.debug(
                     f"Default port was in use; automatically selected port {resolved_port}."
                 )
