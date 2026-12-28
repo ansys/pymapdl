@@ -33,7 +33,7 @@ import tempfile
 from typing import Optional
 from warnings import warn
 
-from ansys.mapdl.core.errors import protect_from
+from ansys.mapdl.core.errors import MapdlExitedError, protect_from
 
 from . import _GrpcMixinBase
 
@@ -102,6 +102,13 @@ class _GrpcLifecycleMixin(_GrpcMixinBase):
             cleanup_error = None
             try:
                 self._cleanup_lazy_array_parameters()
+            except MapdlExitedError:
+                # MAPDL died during the cleanup RPC, taking its parameters
+                # with it. The error handler set '_exited', but nothing was
+                # released yet: clear the flag so '_release_resources' still
+                # kills the process and frees the port, then sets it again.
+                self._lazy_array_parameters.clear()
+                self._exited = False
             except Exception as error:
                 # Continue tearing down the connection, then report the
                 # cleanup failure to the caller.
