@@ -39,6 +39,7 @@ from ansys.mapdl.core._mapdl_extended.database import (
     _ExtendedSelectionCommandsMixin,
 )
 from ansys.mapdl.core._mapdl_extended.mesh_export import _ExtendedMeshExportMixin
+from ansys.mapdl.core._mapdl_extended.mesh_import import _ExtendedMeshImportMixin
 from ansys.mapdl.core._mapdl_extended.parsed_commands import (
     _ExtendedParsedCommandsMixin,
 )
@@ -152,6 +153,7 @@ class _MapdlExtended(
     _ExtendedAnalysisMixin,
     _ExtendedValueMixin,
     _ExtendedMeshExportMixin,
+    _ExtendedMeshImportMixin,
     _ExtendedLoopContextMixin,
     _MapdlCommandExtended,
 ):
