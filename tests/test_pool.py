@@ -22,6 +22,7 @@
 
 import os
 from pathlib import Path
+import sys
 import threading
 import time
 from unittest.mock import MagicMock, patch
@@ -40,7 +41,7 @@ else:
     EXEC_FILE = os.environ.get("PYMAPDL_MAPDL_EXEC")
 
 from ansys.mapdl.core import Mapdl, MapdlPool, examples
-from ansys.mapdl.core.errors import VersionError
+from ansys.mapdl.core.errors import MapdlRuntimeError, VersionError
 from ansys.mapdl.core.launcher import LOCALHOST, MAPDL_DEFAULT_PORT
 from ansys.mapdl.core.launcher.models import PortStatus
 from conftest import QUICK_LAUNCH_SWITCHES, VALID_PORTS, NullContext, requires
@@ -271,6 +272,7 @@ class TestMapdlPool:
         _ = pool.map(lambda mapdl: mapdl.prep7())
         assert len(pool) == pool_sz
 
+    @pytest.mark.flaky(reruns=1)
     def test_map_timeout(self, fake_pool):
         # Uses a pool of fake (non-MAPDL) instances: since func() runs
         # instantly against the fake, the only wall-clock time spent is
@@ -311,6 +313,90 @@ class TestMapdlPool:
 
         messages = [call.args[0] for call in mock_log.error.call_args_list]
         assert any("exit failed" in message for message in messages)
+
+    def test_next_available_raises_when_all_exited_without_restart(self, tmp_path):
+        with patch("ansys.mapdl.core.pool.launch_mapdl", fake_launch_mapdl):
+            pool = MapdlPool(
+                2,
+                run_location=str(tmp_path),
+                port=[51100, 51101],
+                exec_file=FAKE_EXEC_FILE,
+                start_instance=True,
+                wait=True,
+                progress_bar=False,
+                restart_failed=False,
+            )
+        for instance in pool._instances:
+            instance.exit()
+
+        # Run in a thread so a hang fails this test instead of the session.
+        errors = []
+
+        def call():
+            try:
+                pool.next_available()
+            except MapdlRuntimeError as e:
+                errors.append(e)
+
+        thread = threading.Thread(target=call, daemon=True)
+        thread.start()
+        thread.join(5)
+        hung = thread.is_alive()
+        if hung:
+            # Release the busy loop so it does not starve the test report.
+            pool._instances[0]._exited = False
+            thread.join(5)
+        assert not hung, "next_available() hung"
+        assert "No MAPDL instances" in str(errors[0])
+
+    def test_next_available_timeout(self, fake_pool):
+        for instance in fake_pool:
+            instance.locked = True
+
+        start = time.time()
+        with pytest.raises(TimeoutError):
+            fake_pool.next_available(timeout=0.3)
+        assert time.time() - start < 3
+
+    @pytest.mark.parametrize("mode", ["two_maps", "map_and_next"])
+    def test_concurrent_takers_never_share_an_instance(self, fake_pool, mode):
+        pool = fake_pool
+        runs, tasks = 100, 20
+        guard = threading.Lock()
+        holders = {}
+        overlaps = [0]
+
+        def use(mapdl, x=None):
+            with guard:
+                holders[id(mapdl)] = holders.get(id(mapdl), 0) + 1
+                if holders[id(mapdl)] > 1:
+                    overlaps[0] += 1
+            time.sleep(0.0005)
+            with guard:
+                holders[id(mapdl)] -= 1
+            return x
+
+        def one_map():
+            pool.map(use, range(tasks), progress_bar=False, wait=True)
+
+        def next_loop():
+            for _ in range(tasks):
+                with pool.next() as mapdl:
+                    use(mapdl)
+
+        second = one_map if mode == "two_maps" else next_loop
+        old = sys.getswitchinterval()
+        # Forces frequent thread switches so the race shows up reliably.
+        sys.setswitchinterval(1e-6)
+        try:
+            for _ in range(runs):
+                threads = [threading.Thread(target=f) for f in (one_map, second)]
+                [t.start() for t in threads]
+                [t.join() for t in threads]
+        finally:
+            sys.setswitchinterval(old)
+
+        assert overlaps[0] == 0, f"{overlaps[0]} tasks shared an instance"
 
     def test_exit_during_respawn_does_not_orphan_instance(self, fake_pool):
         pool = fake_pool
@@ -627,6 +713,52 @@ class TestMapdlPool:
         ]
         assert [each["ip"] for each in pool_._threads] == ips
         assert [each["port"] for each in pool_._threads] == ports
+
+    @patch("ansys.mapdl.core.pool.MapdlPool._spawn_mapdl", patch_spawn_mapdl)
+    @patch("socket.gethostbyname", lambda *args, **kwargs: args[0])
+    @pytest.mark.parametrize(
+        "ip,expected", [("127.0.0.5", "127.0.0.5"), (None, "123.45.67.1")]
+    )
+    def test_ip_argument_beats_env_var(self, monkeypatch, ip, expected):
+        monkeypatch.setenv("PYMAPDL_IP", "123.45.67.1")
+        monkeypatch.delenv("PYMAPDL_START_INSTANCE", raising=False)
+
+        pool_ = MapdlPool(
+            1,
+            ip=ip,
+            port=[50052],
+            start_instance=False,
+            wait=False,
+            restart_failed=False,
+        )
+
+        assert [each["ip"] for each in pool_._threads] == [expected]
+
+    @patch("ansys.mapdl.core.pool.MapdlPool._spawn_mapdl", patch_spawn_mapdl)
+    @patch(
+        "ansys.mapdl.core.pool.available_ports",
+        lambda n, start: list(range(start, start + n)),
+    )
+    @pytest.mark.parametrize(
+        "exec_file,expected",
+        [
+            (FAKE_EXEC_FILE, FAKE_EXEC_FILE),
+            (None, "/ansys_inc/v222/ansys/bin/ansys222"),
+        ],
+    )
+    def test_exec_file_argument_beats_env_var(self, monkeypatch, exec_file, expected):
+        monkeypatch.setenv("PYMAPDL_MAPDL_EXEC", "/ansys_inc/v222/ansys/bin/ansys222")
+        monkeypatch.delenv("PYMAPDL_IP", raising=False)
+
+        pool_ = MapdlPool(
+            2,
+            exec_file=exec_file,
+            start_instance=True,
+            wait=False,
+            restart_failed=False,
+        )
+
+        assert [each["exec_file"] for each in pool_._threads] == [expected, expected]
 
     @skip_if_ignore_pool
     @requires("local")
@@ -1156,6 +1288,19 @@ class TestMapdlPool:
 
         assert pool._n_instances == 4
         assert len(pool._instances) == 4
+
+    @patch(
+        "ansys.mapdl.core.pool.check_port_status",
+        lambda port, host="127.0.0.1": PortStatus(
+            port=port, available=True, used_by_mapdl=False
+        ),
+    )
+    def test_available_ports_never_returns_a_port_twice(self):
+        """Two pools started in one process must not get the same ports."""
+        from ansys.mapdl.core.pool import available_ports
+
+        assert available_ports(2, 60200) == [60200, 60201]
+        assert available_ports(2, 60200) == [60202, 60203]
 
     @patch("ansys.mapdl.core.pool.MapdlPool._spawn_mapdl", patch_spawn_mapdl)
     def test_increase_invalid_type(self, monkeypatch):

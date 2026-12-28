@@ -57,6 +57,7 @@ if _HAS_CLICK:
 
     from ansys.mapdl.core.cli.check import check_cli
     from ansys.mapdl.core.cli.convert import convert_cli
+    from ansys.mapdl.core.cli.doctor import doctor_cli
     from ansys.mapdl.core.cli.exec import exec_cli
     from ansys.mapdl.core.cli.help import help_cli
     from ansys.mapdl.core.cli.list_instances import list_instances_cli
@@ -66,6 +67,7 @@ if _HAS_CLICK:
 
     main.add_command(check_cli, name="check")
     main.add_command(convert_cli, name="convert")
+    main.add_command(doctor_cli, name="doctor")
     main.add_command(exec_cli, name="exec")
     main.add_command(help_cli, name="help")
     main.add_command(list_instances_cli, name="list")

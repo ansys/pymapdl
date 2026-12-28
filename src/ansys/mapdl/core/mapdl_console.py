@@ -148,6 +148,7 @@ class MapdlConsole(MapdlBase):
     def _run(self, command, **kwargs):
         """Sends command and returns ANSYS's response"""
         self._reset_cache()
+        self._command_count += 1
 
         if not self._process.isalive():
             raise MapdlExitedError("ANSYS exited")
