@@ -26,6 +26,7 @@ from enum import Enum
 from functools import cache, wraps
 import importlib
 import inspect
+import logging
 import os
 import platform
 import re
@@ -48,9 +49,10 @@ from typing import (
 )
 from warnings import warn
 
+import numpy as np
+
 from ansys.mapdl.core import _HAS_PYVISTA, _HAS_VISUALIZER, LOG
 from ansys.mapdl.core.plotting import GraphicsBackend
-import numpy as np
 
 if TYPE_CHECKING:
     from ansys.mapdl.core.mapdl import MapdlBase as Mapdl
@@ -264,14 +266,32 @@ def supress_logging(func: Callable[P, R]) -> Callable[P, R]:
                 raise Exception("This wrapper cannot access MAPDL object")
 
         prior_log_level = mapdl._log.level  # type: ignore[attr-defined]
-        if prior_log_level != "CRITICAL":
+        prior_effective_level = mapdl._log.logger.getEffectiveLevel()  # type: ignore[attr-defined]
+        suppressing = prior_log_level != logging.CRITICAL
+        if suppressing:
+            # Stash the level that was in effect just before suppression so
+            # that code running *inside* ``func`` (for example
+            # ``_non_interactive.__enter__``, which checks the logger's
+            # level to decide whether the user is in debug mode) can see
+            # through this temporary, internal suppression window instead
+            # of mistaking it for the user's actual requested level.
+            mapdl._log._suppressed_from_level = prior_log_level  # type: ignore[attr-defined]
+            mapdl._log._suppressed_effective_level = prior_effective_level  # type: ignore[attr-defined]
             mapdl._set_log_level("CRITICAL")  # type: ignore[attr-defined]
 
         try:
             return func(*args, **kwargs)
         finally:
-            if prior_log_level != "CRITICAL":
+            # Always restore, even if ``func`` raised: otherwise this
+            # instance's logger (and, with a real ``Mapdl`` instance,
+            # typically shared/reused across many calls) would be
+            # permanently stuck suppressed at ``CRITICAL`` after the first
+            # exception raised from within any ``@supress_logging``-
+            # decorated call.
+            if suppressing:
                 mapdl._set_log_level(prior_log_level)  # type: ignore[attr-defined]
+                mapdl._log._suppressed_from_level = None  # type: ignore[attr-defined]
+                mapdl._log._suppressed_effective_level = None  # type: ignore[attr-defined]
 
     return wrapper
 

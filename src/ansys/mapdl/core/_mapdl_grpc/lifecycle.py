@@ -103,11 +103,13 @@ class _GrpcLifecycleMixin(_GrpcMixinBase):
             try:
                 self._cleanup_lazy_array_parameters()
             except Exception as error:
-                # Continue tearing down the connection, then report the
-                # cleanup failure to the caller.
+                # A failed cleanup RPC can mark the connection exited in the
+                # gRPC error handler. Keep teardown active: it must still close
+                # client-side channels and threads and perform bookkeeping.
+                self._exited = False
                 cleanup_error = error
 
-            if save:
+            if save and cleanup_error is None:
                 self._log.debug("Saving MAPDL database")
                 self.save()
 
@@ -246,15 +248,13 @@ class _GrpcLifecycleMixin(_GrpcMixinBase):
             The default is ``True``, which is what :meth:`exit` uses since it
             runs at a deterministic point chosen by the caller.
 
-            ``__del__`` passes ``False``: the ``pymapdl_global`` logger and
-            its handlers are shared, process-wide state (see
-            :class:`ansys.mapdl.core.logging.Logger`), and closing a handler
-            from garbage-collection-driven code can race with another,
-            still-alive ``Mapdl`` instance that logs through the same
-            handler — surfacing as ``ValueError: I/O operation on closed
-            file`` or ``AttributeError`` on ``self._log`` elsewhere. Shared,
-            non-exclusively-owned resources like the logger are only ever
-            released from the explicit, deterministic :meth:`exit` path.
+            ``__del__`` passes ``False``: eager, synchronous cleanup during
+            non-deterministic garbage collection is avoided in favor of the
+            weakref-based safety net, which performs the equivalent
+            handler/registry cleanup automatically once this instance's logger
+            adapter is collected. Each instance's logger and handlers are
+            exclusively its own, so this controls when cleanup happens rather
+            than protecting shared global handlers.
 
         Returns
         -------
@@ -382,11 +382,10 @@ class _GrpcLifecycleMixin(_GrpcMixinBase):
             self._log.debug("Error removing temp dir: %s", e)
 
         # 10. Clean up logger handlers.
-        # Skipped when called from ``__del__`` (``cleanup_loggers=False``):
-        # the logger and its handlers are shared, process-wide state, and
-        # tearing them down from non-deterministic, GC-driven code can race
-        # with another still-alive ``Mapdl`` instance logging through the
-        # same handler. See the ``cleanup_loggers`` parameter documentation.
+        # Skipped when called from ``__del__`` (``cleanup_loggers=False``) in
+        # favor of the weakref-based safety net, which performs the same
+        # cleanup automatically once this instance's logger adapter is
+        # collected. See the ``cleanup_loggers`` parameter documentation.
         if cleanup_loggers:
             try:
                 self._cleanup_loggers()

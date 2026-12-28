@@ -22,6 +22,7 @@
 import logging
 from pathlib import Path
 from typing import Literal, TextIO, Union
+from warnings import warn
 
 from ansys.mapdl import core as pymapdl
 from ansys.mapdl.core import LOG as logger
@@ -34,11 +35,26 @@ LOG_APDL_DEFAULT_FILE_NAME = "apdl.log"
 
 
 def setup_logger(loglevel="INFO", log_file=True, mapdl_instance=None):
-    """Return the shared logger configured for a MAPDL instance."""
-    if hasattr(setup_logger, "log"):
-        return setup_logger.log
-    setup_logger.log = logger.add_instance_logger("MAPDL", mapdl_instance)
-    return setup_logger.log
+    """Setup the logger for a MAPDL instance.
+
+    .. deprecated:: 0.75.0
+        This helper is deprecated and no longer used internally. Use
+        :meth:`_CoreLoggingMixin.set_log_level` or the instance's ``_log``
+        logger directly instead.
+    """
+    warn(
+        "'setup_logger' is deprecated and will be removed in a future "
+        "release. Use 'Mapdl.set_log_level()' or the instance's own "
+        "'mapdl._log' logger instead.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+
+    if mapdl_instance is not None and getattr(mapdl_instance, "_log", None) is not None:
+        mapdl_instance._log.setLevel(loglevel)
+        return mapdl_instance._log
+
+    return logger.add_instance_logger("MAPDL", mapdl_instance, level=loglevel)
 
 
 class _CoreLoggingMixin(_CoreMixinBase):
@@ -55,7 +71,7 @@ class _CoreLoggingMixin(_CoreMixinBase):
         """Set the MAPDL Python logger level."""
         if isinstance(loglevel, str):
             loglevel = loglevel.upper()  # type: ignore[assignment]
-        setup_logger(loglevel=loglevel)
+        self._log.setLevel(loglevel)
 
     def _set_log_level(self, level):
         """Alias for :meth:`set_log_level`."""
@@ -90,6 +106,11 @@ class _CoreLoggingMixin(_CoreMixinBase):
 
     def add_file_handler(self, filepath, append=False, level="DEBUG"):
         """Add a file handler to the MAPDL Python logger."""
+        existing_handler = getattr(self, "_log_filehandler", None)
+        if existing_handler is not None:
+            self._log.logger.removeHandler(existing_handler)
+            existing_handler.close()
+
         mode = "a" if append else "w"
         self._log_filehandler = logging.FileHandler(filepath, mode=mode)
         formatstr = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
@@ -101,21 +122,28 @@ class _CoreLoggingMixin(_CoreMixinBase):
         self._log.info("Added file handler at %s", filepath)
 
     def remove_file_handler(self):
-        """Remove the file handler from the MAPDL Python logger."""
-        self._log.removeHandler(self._log_filehandler)
+        """Remove and close the MAPDL Python file handler."""
+        log_filehandler = getattr(self, "_log_filehandler", None)
+        if log_filehandler is None:
+            return
+        self._log.removeHandler(log_filehandler)
+        log_filehandler.close()
+        self._log_filehandler = None
         self._log.info("Removed file handler")
 
     def _cleanup_loggers(self):
         """Clean up the instance logger and its handlers."""
-        log = self._log
-        log.setLevel(logging.CRITICAL + 1)
-        if log.hasHandlers():
-            for handler in log.logger.handlers:
-                if handler.stream and not handler.stream.closed:
-                    log.logger.removeHandler(handler)
-        if log.file_handler:
-            log.file_handler.close()
-            log.file_handler = None
-        if log.std_out_handler:
-            log.std_out_handler.close()
-            log.std_out_handler = None
+        instance_logger = self._log
+        instance_logger.setLevel(logging.CRITICAL + 1)
+
+        log_filehandler = getattr(self, "_log_filehandler", None)
+        if log_filehandler is not None:
+            instance_logger.logger.removeHandler(log_filehandler)
+            log_filehandler.close()
+            self._log_filehandler = None
+
+        finalizer = getattr(instance_logger, "_finalizer", None)
+        if finalizer is not None and finalizer.alive:
+            finalizer()
+        instance_logger.file_handler = None
+        instance_logger.std_out_handler = None

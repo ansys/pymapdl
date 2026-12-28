@@ -484,20 +484,21 @@ def test_file_handler_writes_at_level_and_can_be_removed(tmp_path, append):
     )
 
     client.add_file_handler(log_path, append=append, level="INFO")
-    try:
-        logger.debug("filtered debug entry")
-        logger.info("visible info entry")
-        client.remove_file_handler()
-        logger.info("entry after removal")
-    finally:
-        client._log_filehandler.close()
+    handler = client._log_filehandler
+    stream = handler.stream
+    logger.debug("filtered debug entry")
+    logger.info("visible info entry")
+    client.remove_file_handler()
+    logger.info("entry after removal")
 
     contents = log_path.read_text()
     assert ("existing entry\n" in contents) is append
     assert "visible info entry" in contents
     assert "filtered debug entry" not in contents
     assert "entry after removal" not in contents
-    assert client._log_filehandler not in logger.handlers
+    assert stream.closed
+    assert client._log_filehandler is None
+    assert handler not in logger.handlers
 
 
 def test_selected_mesh_ids_are_independent_copies():
