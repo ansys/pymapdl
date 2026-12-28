@@ -121,7 +121,9 @@ Snapshots and limits
 
 - Each access to :attr:`Mapdl.materials <ansys.mapdl.core.Mapdl.materials>`
   reads MAPDL once with ``CDWRITE,MAT``. The returned objects never change, so
-  read the attribute again to see later changes.
+  read the attribute again to see later changes. ``CDWRITE,MAT`` stays the
+  fallback for MAPDL 2026 R1 and earlier once MAPDL exposes materials
+  through gRPC.
 - The read works from any processor, keeps the active processor, prints
   nothing, and leaves no file in the MAPDL working directory.
 - The read is not available inside

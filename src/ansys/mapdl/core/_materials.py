@@ -395,6 +395,8 @@ class MaterialsSnapshot(Mapping[int, Material]):
 
 def _read_materials(mapdl: "MapdlGrpc") -> MaterialsSnapshot:
     """Write ``CDWRITE,MAT`` to a unique server file, read it, and delete it."""
+    # shortcut: CDWRITE,MAT on every version, upgrade to the Materials gRPC API
+    # on 27.1+ once ansys-api-mapdl ships it (#1421); keep this as the fallback.
     if not hasattr(mapdl, "_download_as_raw"):
         raise MapdlRuntimeError(
             "`mapdl.materials` needs a gRPC session to read the CDWRITE,MAT "
