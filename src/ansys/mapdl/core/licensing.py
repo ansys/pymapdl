@@ -301,6 +301,8 @@ class LicenseChecker:
                 # successful license checkout
                 return True
 
+            time.sleep(0.1)
+
         raise TimeoutError(
             f"Exceeded timeout of {timeout} seconds while examining:\n{licdebug_file}"
         )
