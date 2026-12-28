@@ -3662,6 +3662,37 @@ def test_exit_is_idempotent():
     mapdl.__del__ = lambda: None  # prevent cleanup on GC
 
 
+@pytest.mark.parametrize("save", [False, True])
+@stack(*PATCH_MAPDL_START)
+def test_exit_releases_resources_when_lazy_cleanup_marks_exited(save):
+    """A failed lazy cleanup cannot short-circuit client resource teardown."""
+    start_parm = {
+        "ip": "123.45.67.99",
+        "local": False,
+        "set_no_abort": False,
+        "launched": True,
+        "start_instance": True,
+        "transport_mode": "insecure",
+    }
+    mapdl = pymapdl.Mapdl(disable_run_at_connect=False, **start_parm)
+
+    def fail_cleanup():
+        mapdl._exited = True
+        raise RuntimeError("cleanup RPC failed")
+
+    with (
+        patch.object(mapdl, "_cleanup_lazy_array_parameters", side_effect=fail_cleanup),
+        patch.object(mapdl, "_release_resources") as mock_release,
+        patch.object(mapdl, "save") as mock_save,
+        pytest.raises(RuntimeError, match="cleanup RPC failed"),
+    ):
+        mapdl.exit(save=save, force=True)
+
+    mock_release.assert_called_once()
+    mock_save.assert_not_called()
+    mapdl.__del__ = lambda: None
+
+
 @stack(*PATCH_MAPDL_START)
 def test_release_resources_closes_channel():
     """_release_resources() must close the gRPC channel."""

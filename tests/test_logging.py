@@ -593,6 +593,63 @@ def test_no_leaked_file_handles_after_many_create_destroy_cycles(tmp_path):
     assert after_fds <= before_fds + 2  # small slack for unrelated fd churn
 
 
+def test_cleanup_closes_handler_added_by_mapdl_api(tmp_path):
+    """Cleanup closes handlers created by ``Mapdl.add_file_handler``."""
+    from types import SimpleNamespace
+
+    from ansys.mapdl.core.mapdl_core import _MapdlCore
+
+    _, inst_log = _make_fake_instance_logger("172.32.30.1:50052")
+    handler = deflogging.FileHandler(tmp_path / "mapdl-api.log")
+    stream = handler.stream
+    inst_log.logger.addHandler(handler)
+    owner = SimpleNamespace(_log=inst_log, _log_filehandler=handler)
+
+    _MapdlCore._cleanup_loggers(owner)
+
+    assert stream.closed
+    assert handler not in inst_log.logger.handlers
+    assert owner._log_filehandler is None
+
+
+def test_add_file_handler_replaces_and_closes_existing_handler(tmp_path):
+    """Replacing a ``Mapdl.add_file_handler`` handler closes the old stream."""
+    from types import SimpleNamespace
+
+    from ansys.mapdl.core.mapdl_core import _MapdlCore
+
+    logger = deflogging.Logger("mapdl-handler-replacement")
+    owner = SimpleNamespace(
+        _log=SimpleNamespace(logger=logger, info=logger.info),
+        _log_filehandler=None,
+    )
+    _MapdlCore.add_file_handler(owner, tmp_path / "first.log")
+    first_handler = owner._log_filehandler
+    first_stream = first_handler.stream
+
+    _MapdlCore.add_file_handler(owner, tmp_path / "second.log")
+    try:
+        assert first_stream.closed
+        assert first_handler not in logger.handlers
+    finally:
+        owner._log_filehandler.close()
+
+
+def test_global_forwarding_respects_global_handler_levels():
+    """Global handlers filter forwarded records by their own level."""
+    handler = deflogging.Handler(level=deflogging.ERROR)
+    handler.handle = Mock()
+    LOG.logger.addHandler(handler)
+    try:
+        _, inst_log = _make_fake_instance_logger("172.32.30.2:50052", level="DEBUG")
+        inst_log.debug("below global handler level")
+        handler.handle.assert_not_called()
+        inst_log.error("at global handler level")
+        handler.handle.assert_called_once()
+    finally:
+        LOG.logger.removeHandler(handler)
+
+
 def test_set_log_level_affects_multiple_instances_independently():
     """``_MapdlCore.set_log_level`` must set the level on the *calling*
     instance's own logger.
@@ -681,6 +738,43 @@ def test_supress_logging_restores_prior_level_without_crashing():
         return "ok"
 
     assert fake_method(fake_mapdl) == "ok"
+
+
+def test_non_interactive_uses_effective_inherited_level():
+    """An inherited non-debug level does not emit the debug APDL comment."""
+    from ansys.mapdl.core.contexts.non_interactive import _NonInteractiveContext
+
+    previous_level = LOG.logger.level
+    _, inst_log = _make_fake_instance_logger("172.34.3.1:50052", level=None)
+    parent = Mock()
+    parent._log = inst_log
+    parent.logger = inst_log
+    try:
+        LOG.logger.setLevel(deflogging.WARNING)
+        _NonInteractiveContext(parent).__enter__()
+        parent.com.assert_not_called()
+    finally:
+        LOG.logger.setLevel(previous_level)
+
+
+def test_non_interactive_uses_effective_suppressed_level():
+    """Suppression preserves the inherited level used to decide debug mode."""
+    from ansys.mapdl.core.contexts.non_interactive import _NonInteractiveContext
+
+    previous_level = LOG.logger.level
+    _, inst_log = _make_fake_instance_logger("172.34.3.2:50052", level=None)
+    inst_log._suppressed_from_level = deflogging.NOTSET
+    inst_log._suppressed_effective_level = deflogging.DEBUG
+    inst_log.logger.setLevel(deflogging.CRITICAL)
+    parent = Mock()
+    parent._log = inst_log
+    parent.logger = inst_log
+    try:
+        LOG.logger.setLevel(deflogging.DEBUG)
+        _NonInteractiveContext(parent).__enter__()
+        parent.com.assert_called_once_with("Entering in non_interactive mode")
+    finally:
+        LOG.logger.setLevel(previous_level)
 
 
 def test_forwarding_respects_ancestor_handler_levels():

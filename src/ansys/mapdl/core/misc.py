@@ -266,6 +266,7 @@ def supress_logging(func: Callable[P, R]) -> Callable[P, R]:
                 raise Exception("This wrapper cannot access MAPDL object")
 
         prior_log_level = mapdl._log.level  # type: ignore[attr-defined]
+        prior_effective_level = mapdl._log.logger.getEffectiveLevel()  # type: ignore[attr-defined]
         suppressing = prior_log_level != logging.CRITICAL
         if suppressing:
             # Stash the level that was in effect just before suppression so
@@ -275,6 +276,7 @@ def supress_logging(func: Callable[P, R]) -> Callable[P, R]:
             # through this temporary, internal suppression window instead
             # of mistaking it for the user's actual requested level.
             mapdl._log._suppressed_from_level = prior_log_level  # type: ignore[attr-defined]
+            mapdl._log._suppressed_effective_level = prior_effective_level  # type: ignore[attr-defined]
             mapdl._set_log_level("CRITICAL")  # type: ignore[attr-defined]
 
         try:
@@ -289,6 +291,7 @@ def supress_logging(func: Callable[P, R]) -> Callable[P, R]:
             if suppressing:
                 mapdl._set_log_level(prior_log_level)  # type: ignore[attr-defined]
                 mapdl._log._suppressed_from_level = None  # type: ignore[attr-defined]
+                mapdl._log._suppressed_effective_level = None  # type: ignore[attr-defined]
 
     return wrapper
 

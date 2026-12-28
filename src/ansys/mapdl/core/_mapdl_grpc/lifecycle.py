@@ -103,11 +103,13 @@ class _GrpcLifecycleMixin(_GrpcMixinBase):
             try:
                 self._cleanup_lazy_array_parameters()
             except Exception as error:
-                # Continue tearing down the connection, then report the
-                # cleanup failure to the caller.
+                # A failed cleanup RPC can mark the connection exited in the
+                # gRPC error handler. Keep teardown active: it must still close
+                # client-side channels and threads and perform bookkeeping.
+                self._exited = False
                 cleanup_error = error
 
-            if save:
+            if save and cleanup_error is None:
                 self._log.debug("Saving MAPDL database")
                 self.save()
 

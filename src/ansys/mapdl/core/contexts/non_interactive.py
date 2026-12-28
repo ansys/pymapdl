@@ -39,9 +39,11 @@ class _NonInteractiveContext:
         parent._log.debug("Entering in non-interactive mode")
         log_adapter = parent.logger
         level = getattr(log_adapter, "_suppressed_from_level", None)
+        if level == logging.NOTSET:
+            level = getattr(log_adapter, "_suppressed_effective_level", None)
         if not isinstance(level, int):
-            # Test doubles may not implement the suppression-level attribute.
-            level = log_adapter.logger.level
+            # Test doubles may not implement the suppression-level attributes.
+            level = log_adapter.logger.getEffectiveLevel()
         if level <= logging.DEBUG:
             parent.com("Entering in non_interactive mode")
         parent._store_commands = True

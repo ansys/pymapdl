@@ -106,6 +106,11 @@ class _CoreLoggingMixin(_CoreMixinBase):
 
     def add_file_handler(self, filepath, append=False, level="DEBUG"):
         """Add a file handler to the MAPDL Python logger."""
+        existing_handler = getattr(self, "_log_filehandler", None)
+        if existing_handler is not None:
+            self._log.logger.removeHandler(existing_handler)
+            existing_handler.close()
+
         mode = "a" if append else "w"
         self._log_filehandler = logging.FileHandler(filepath, mode=mode)
         formatstr = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
@@ -117,14 +122,25 @@ class _CoreLoggingMixin(_CoreMixinBase):
         self._log.info("Added file handler at %s", filepath)
 
     def remove_file_handler(self):
-        """Remove the file handler from the MAPDL Python logger."""
-        self._log.removeHandler(self._log_filehandler)
+        """Remove and close the MAPDL Python file handler."""
+        log_filehandler = getattr(self, "_log_filehandler", None)
+        if log_filehandler is None:
+            return
+        self._log.removeHandler(log_filehandler)
+        log_filehandler.close()
+        self._log_filehandler = None
         self._log.info("Removed file handler")
 
     def _cleanup_loggers(self):
         """Clean up the instance logger and its handlers."""
         instance_logger = self._log
         instance_logger.setLevel(logging.CRITICAL + 1)
+
+        log_filehandler = getattr(self, "_log_filehandler", None)
+        if log_filehandler is not None:
+            instance_logger.logger.removeHandler(log_filehandler)
+            log_filehandler.close()
+            self._log_filehandler = None
 
         finalizer = getattr(instance_logger, "_finalizer", None)
         if finalizer is not None and finalizer.alive:

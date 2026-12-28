@@ -250,9 +250,10 @@ class PymapdlCustomAdapter(logging.LoggerAdapter):
     # directly) so the callback cannot fire again from GC against a different
     # logger that reused the same name.
     _finalizer: Optional["weakref.finalize"] = None
-    # Level in effect before ``supress_logging`` temporarily set CRITICAL;
-    # ``None`` when no suppression is in progress.
+    # Explicit and effective levels in force before ``supress_logging``
+    # temporarily set CRITICAL; ``None`` outside a suppression window.
     _suppressed_from_level: Optional[int] = None
+    _suppressed_effective_level: Optional[int] = None
 
     def __init__(self, logger: logging.Logger, extra: Optional["MapdlBase"] = None):
         self.logger = logger
@@ -448,12 +449,10 @@ class GlobalForwardingHandler(logging.Handler):
     * Closing an instance's own handlers never touches the global ones.
 
     A record reaching :meth:`emit` has already passed the originating
-    logger's effective level. ``pymapdl_global``'s own handlers receive it
-    without a handler-level check, so ``launch_mapdl(loglevel="DEBUG")``
-    overrides the global handlers' default level. Handlers on ancestors of
-    ``pymapdl_global`` (such as the root logger's, for example ``caplog``)
-    are user-owned, so they are only called when ``record.levelno`` reaches
-    their own level, as with standard propagation.
+    logger's effective level. Each target handler still applies its own level,
+    matching standard logging propagation semantics for both
+    ``pymapdl_global`` and its ancestors (such as the root logger and pytest's
+    ``caplog`` handler).
     """
 
     def __init__(self, global_logger: logging.Logger):
@@ -469,11 +468,10 @@ class GlobalForwardingHandler(logging.Handler):
             return
         logger: Optional[logging.Logger] = global_logger
         while logger is not None:
-            is_global = logger is global_logger
             for handler in logger.handlers:
                 if handler is self:  # pragma: no cover
                     continue
-                if not is_global and record.levelno < handler.level:
+                if record.levelno < handler.level:
                     continue
                 try:
                     handler.handle(record)
