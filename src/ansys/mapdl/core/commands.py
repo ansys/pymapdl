@@ -732,7 +732,7 @@ class CommandListingOutput(CommandOutput):
         pairs = list(self._get_data_group_indexes(body))
         try:
             return body[pairs[0][0]].split()
-        except:
+        except IndexError:
             return None
 
     def _parse_table(self) -> np.ndarray[np.float64, Any]:
@@ -911,7 +911,7 @@ class BoundaryConditionsListingOutput(CommandListingOutput):
         pairs = list(self._get_data_group_indexes(body))
         try:
             return body[pairs[0][0]].split()
-        except:
+        except IndexError:
             return None
 
     def _parse_table(self) -> List[list[str]]:  # type: ignore

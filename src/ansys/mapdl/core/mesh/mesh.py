@@ -118,7 +118,7 @@ def _parse_vtk(
     if allowable_types is not None:
         try:
             allowable_types = np.asarray(allowable_types)
-        except:
+        except (TypeError, ValueError):
             raise INVALID_ALLOWABLE_TYPES
 
         if not issubclass(allowable_types.dtype.type, np.integer):

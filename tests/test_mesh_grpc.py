@@ -40,6 +40,18 @@ from ansys.mapdl.core.mapdl_grpc import MapdlGrpc
 from ansys.mapdl.core.mesh_grpc import MeshGrpc
 
 
+@requires("ansys.mapdl.reader")
+def test_parse_vtk_rejects_ragged_allowable_types():
+    from ansys.mapdl.core.mesh.mesh import INVALID_ALLOWABLE_TYPES, _parse_vtk
+
+    mesh = MagicMock(_has_nodes=True, _has_elements=True)
+
+    with pytest.raises(TypeError) as excinfo:
+        _parse_vtk(mesh, allowable_types=[1, [2, 3]])
+
+    assert excinfo.value is INVALID_ALLOWABLE_TYPES
+
+
 def test_empty_model(mapdl, cleared):
     assert mapdl.mesh.nnum.size == 0
     assert mapdl.mesh.enum.size == 0
