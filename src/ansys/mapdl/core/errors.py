@@ -575,9 +575,11 @@ def protect_grpc(func: Callable) -> Callable:
                             connected = mapdl._connect(timeout=wait)
                         else:
                             sleep(wait)
+                            connected = True
 
                         # Retry again
-                        continue
+                        if connected:
+                            continue
 
                 # Custom errors
                 reason = ""
