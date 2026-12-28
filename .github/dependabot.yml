@@ -77,7 +77,6 @@ updates:
       prefix: "build(deps)"
     cooldown:
       default-days: 7
-      semver-patch-days: 3
       include:
         - "*"  # Include all dependencies in cooldown
     exclude-paths:
@@ -171,7 +170,6 @@ updates:
           - "*"
     cooldown:
       default-days: 7
-      semver-patch-days: 3
       include:
         - "*"  # Include all dependencies in cooldown
 
@@ -202,7 +200,6 @@ updates:
           - "*"
     cooldown:
       default-days: 7
-      semver-patch-days: 3
       include:
         - "*"  # Include all dependencies in cooldown
 

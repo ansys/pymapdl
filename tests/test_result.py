@@ -48,10 +48,10 @@ import tempfile
 from unittest.mock import MagicMock, patch
 from warnings import warn
 
-import numpy as np
 import pytest
 
 from conftest import HAS_DPF, ON_LOCAL, TEST_DPF_BACKEND, clear, solved_box_func
+import numpy as np
 
 DPF_PORT = int(os.environ.get("DPF_PORT", 50056))  # Set in ci.yaml
 DPF_IP = os.environ.get("DPF_IP", "127.0.0.1")

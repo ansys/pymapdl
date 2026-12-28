@@ -27,13 +27,13 @@ import gc
 import logging
 from unittest.mock import MagicMock
 
-import numpy as np
 import pytest
 
 from ansys.mapdl.core.mapdl_extended import _MapdlExtended
 import ansys.mapdl.core.selector as selector_module
 from ansys.mapdl.core.selector import NodeSelector
 from conftest import requires
+import numpy as np
 
 
 class _FakeMapdl(_MapdlExtended):

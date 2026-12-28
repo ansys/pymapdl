@@ -24,10 +24,9 @@
 
 import weakref
 
-import numpy as np
-
 from ansys.mapdl.core._mapdl_core.constants import GUI_FONT_SIZE
 from ansys.mapdl.core.plotting.consts import POINT_SIZE
+import numpy as np
 
 _SELECTION_TEXT = {
     "S": "New selection",

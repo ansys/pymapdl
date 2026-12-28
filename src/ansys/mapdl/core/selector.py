@@ -47,10 +47,10 @@ from typing import (
 )
 import weakref
 
-import numpy as np
 from numpy.typing import NDArray
 
 from ansys.mapdl.core.misc import random_string
+import numpy as np
 
 if TYPE_CHECKING:  # pragma: no cover
     from ansys.mapdl.core.mapdl import MapdlBase

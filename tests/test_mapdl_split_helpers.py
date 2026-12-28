@@ -29,7 +29,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
-import numpy as np
 import pytest
 
 from ansys.mapdl.core._mapdl_core import selection as core_selection
@@ -47,6 +46,7 @@ from ansys.mapdl.core.errors import MapdlRuntimeError
 from ansys.mapdl.core.mapdl_core import _MapdlCore
 from ansys.mapdl.core.plotting import picker
 from conftest import requires
+import numpy as np
 
 
 def _bare_core():

@@ -26,10 +26,10 @@ from contextlib import nullcontext
 import inspect
 from unittest.mock import MagicMock, patch
 
-import numpy as np
 import pytest
 
 from conftest import has_dependency, requires
+import numpy as np
 
 if has_dependency("pyvista"):
     import pyvista as pv

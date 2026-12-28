@@ -27,7 +27,6 @@ import sys
 from types import MethodType
 from unittest.mock import MagicMock, patch
 
-import grpc
 import psutil
 import pytest
 
@@ -48,6 +47,7 @@ from ansys.mapdl.core.errors import (
 )
 from ansys.mapdl.core.mapdl_grpc import MapdlGrpc
 from conftest import NullContext
+import grpc
 
 error_shape_error_limits = """
 
