@@ -29,13 +29,26 @@ then downloads and caches its values.
 """
 
 from typing import TYPE_CHECKING, Any, Callable, Optional
+import weakref
 
 import numpy as np
 from numpy.lib.mixins import NDArrayOperatorsMixin
 from numpy.typing import NDArray
 
+from ansys.mapdl.core.errors import MapdlExitedError
+
 if TYPE_CHECKING:  # pragma: no cover
     from ansys.mapdl.core.mapdl import MapdlBase
+
+
+def _release_dropped(mapdl: "MapdlBase", cleanup: Callable[[], None]) -> None:
+    """Release the parameter of a garbage-collected, unread lazy array."""
+    if getattr(mapdl, "busy", False):
+        return  # GC ran inside a command: leave the parameter to 'exit()'.
+    try:
+        cleanup()
+    except MapdlExitedError:
+        pass  # The parameter went away with MAPDL.
 
 
 class LazyArray(NDArrayOperatorsMixin):
@@ -70,8 +83,9 @@ class LazyArray(NDArrayOperatorsMixin):
         Name of the APDL parameter to retrieve lazily.
     cleanup : callable, optional
         Callback used to release the owned server-side backing parameter. The
-        callback is called after materialization or when
-        :meth:`close() <ansys.mapdl.core.lazy_array.LazyArray.close>` is called.
+        callback is called after materialization, when
+        :meth:`close() <ansys.mapdl.core.lazy_array.LazyArray.close>` is called,
+        or when the object is garbage-collected unread.
     flatten : bool, default: False
         Return a one-dimensional view after resolution. This preserves the
         ``get_array()`` result shape while retaining MAPDL parameter storage.
@@ -104,6 +118,11 @@ class LazyArray(NDArrayOperatorsMixin):
         self._flatten = flatten
         self._fetch = fetch
         self._cached: Optional[NDArray[np.float64]] = None
+        self._finalizer: Optional[weakref.finalize] = None
+        if cleanup is not None:
+            self._finalizer = weakref.finalize(self, _release_dropped, mapdl, cleanup)
+            # 'exit()' already deletes the remaining parameters.
+            self._finalizer.atexit = False
 
     def _download(self) -> NDArray[np.float64]:
         """Download the backing values through the configured source."""
@@ -127,6 +146,8 @@ class LazyArray(NDArrayOperatorsMixin):
             cleanup = self._cleanup
             cleanup()
             self._cleanup = None
+            if self._finalizer is not None:
+                self._finalizer.detach()
 
     def __array__(self, dtype: Any = None) -> NDArray[np.float64]:
         array = self._resolve()

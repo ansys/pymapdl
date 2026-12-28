@@ -30,6 +30,7 @@ without importing ``click``. It is re-exported here for backward
 compatibility and for the ``pymapdl stop`` click command below.
 """
 
+import sys
 from typing import Optional
 
 import click
@@ -83,7 +84,7 @@ def stop_cli(port: Optional[int], pid: Optional[int], all: bool) -> None:
         stopped = stop(port=port, pid=pid, all=all)
     except (ValueError, TypeError) as err:
         click.echo(click.style("ERROR: ", fg="red") + str(err))
-        return
+        sys.exit(1)
 
     if pid and not port and not all:
         if pid in stopped:
@@ -96,6 +97,7 @@ def stop_cli(port: Optional[int], pid: Optional[int], all: bool) -> None:
                 click.style("ERROR: ", fg="red")
                 + f"The process with PID {pid} and its children could not be killed."
             )
+            sys.exit(1)
         return
 
     target = "" if all else f" running on port {port or MAPDL_DEFAULT_PORT}"
@@ -114,3 +116,4 @@ def stop_cli(port: Optional[int], pid: Optional[int], all: bool) -> None:
             + target
             + " have been found."
         )
+        sys.exit(1)

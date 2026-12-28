@@ -353,7 +353,7 @@ class LicenseChecker:
         # ansysli_util_path is controlled by the library.
         # Excluding bandit check.
         process = subprocess.Popen(
-            [f'"{ansysli_util_path}"', "-checkout", f"{lic}"],
+            [ansysli_util_path, "-checkout", f"{lic}"],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             env=env,
