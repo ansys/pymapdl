@@ -22,6 +22,7 @@
 
 """Unit tests for launcher.process module."""
 
+import io
 import os
 from queue import Queue
 import subprocess
@@ -492,7 +493,7 @@ class TestWaitForErrorFile:
             with open(err_file, "w") as f:
                 f.write("")
 
-            process._wait_for_error_file(tmpdir, timeout=10)
+            process._wait_for_error_file(tmpdir, timeout=10, jobname="test")
 
     def test_wait_for_error_file_timeout(self):
         """Test timeout when error file is never created."""
@@ -515,7 +516,7 @@ class TestWaitForErrorFile:
             thread = threading.Thread(target=create_err_later, daemon=True)
             thread.start()
 
-            process._wait_for_error_file(tmpdir, timeout=5)
+            process._wait_for_error_file(tmpdir, timeout=5, jobname="test")
 
             thread.join(timeout=5)
 
@@ -527,7 +528,7 @@ class TestWaitForErrorFile:
                 f.write("")
 
             # File exists, so should succeed despite potential errors
-            process._wait_for_error_file(tmpdir, timeout=10)
+            process._wait_for_error_file(tmpdir, timeout=10, jobname="test")
 
 
 # ============================================================================
@@ -602,6 +603,7 @@ class TestWaitForProcessReady:
         mock_process = Mock()
         mock_process.poll.return_value = None
         mock_process.stdout = None
+        mock_process.stderr = None
 
         mock_monitor.return_value = (None, None)
 
@@ -634,6 +636,9 @@ class TestWaitForProcessReady:
         mock_process.poll.return_value = None
         mock_stdout = Mock()
         mock_process.stdout = mock_stdout
+        # A real stream: a Mock stderr never returns b"", so the drain thread
+        # would spin forever and fill memory.
+        mock_process.stderr = io.BytesIO(b"startup warning\n")
 
         mock_queue = Mock(spec=Queue)
         mock_thread = Mock()
@@ -652,12 +657,16 @@ class TestWaitForProcessReady:
         # The startup reader thread must be attached to the process so
         # downstream teardown logic can join it.
         assert mock_process._startup_stdout_thread is mock_thread
+        mock_process._startup_stderr_thread.join(timeout=5)
+        assert not mock_process._startup_stderr_thread.is_alive()
+        assert mock_process._startup_stderr_queue.get_nowait() == b"startup warning\n"
 
     def test_wait_for_process_ready_process_died(self):
         """Test handling process that died immediately."""
         mock_process = Mock()
         mock_process.poll.return_value = 1
         mock_process.stdout = None
+        mock_process.stderr = None
 
         with pytest.raises(MapdlDidNotStart) as exc_info:
             process.wait_for_process_ready(
@@ -668,6 +677,33 @@ class TestWaitForProcessReady:
             )
 
         assert "died" in str(exc_info.value)
+
+    def test_wait_for_process_ready_drains_stderr(self, tmp_path):
+        """A child that fills its stderr pipe before starting is not blocked."""
+        child = (
+            "import sys, time\n"
+            "sys.stderr.write('E' * 1_000_000)\n"
+            "sys.stderr.flush()\n"
+            "open('file.err', 'w').close()\n"
+            "print('GRPC SERVER Server listening on 127.0.0.1:50052', flush=True)\n"
+            "time.sleep(30)\n"
+        )
+        proc = process._start_subprocess(
+            cmd=[sys.executable, "-c", child],
+            cwd=str(tmp_path),
+            env=os.environ.copy(),
+            output_file=None,
+        )
+        try:
+            process.wait_for_process_ready(
+                process=proc, run_location=str(tmp_path), timeout=10, cmd=["mapdl"]
+            )
+        finally:
+            proc.kill()
+            proc.wait(timeout=10)
+
+        assert (tmp_path / "file.err").exists()
+        assert proc._startup_stderr_queue is not None
 
 
 # ============================================================================
@@ -770,6 +806,43 @@ class TestLaunchMapdlProcess:
         mock_start_proc.assert_called_once()
         call_kwargs = mock_start_proc.call_args[1]
         assert call_kwargs["env"] == env_vars
+
+    @pytest.mark.parametrize("leftover", ["file0.err", "file.err", "file0.err.bak"])
+    def test_launch_mapdl_process_ignores_leftover_err_file(self, tmp_path, leftover):
+        """A ``.err`` file that MAPDL did not write during this launch is not startup."""
+        old = tmp_path / leftover
+        old.write_text("previous run")
+        os.utime(old, (time.time() - 3600, time.time() - 3600))
+        mock_process = Mock(pid=1, stdout=None)
+        mock_process.poll.return_value = None
+        config = create_launch_config(
+            run_location=str(tmp_path), jobname="file", timeout=1
+        )
+
+        with (
+            patch.object(process, "_start_subprocess", return_value=mock_process),
+            pytest.raises(MapdlDidNotStart, match="No error file"),
+        ):
+            process.launch_mapdl_process(config, {})
+
+    def test_launch_mapdl_process_accepts_rewritten_err_file(self, tmp_path):
+        """MAPDL rewriting a leftover ``.err`` file of its jobname confirms startup."""
+        old = tmp_path / "file0.err"
+        old.write_text("previous run")
+        os.utime(old, (time.time() - 3600, time.time() - 3600))
+        mock_process = Mock(pid=1, stdout=None)
+        mock_process.poll.return_value = None
+
+        def start(**kwargs):
+            old.write_text("this run")
+            return mock_process
+
+        config = create_launch_config(
+            run_location=str(tmp_path), jobname="file", timeout=1
+        )
+
+        with patch.object(process, "_start_subprocess", side_effect=start):
+            assert process.launch_mapdl_process(config, {}).pid == 1
 
 
 # ============================================================================
@@ -888,12 +961,15 @@ class TestPhase4QueueMonitoringEdgeCases:
     def test_wait_for_error_file_found(self):
         """Test detection of MAPDL error file (.err)."""
         with patch("os.path.isdir") as mock_isdir:
-            with patch("os.listdir") as mock_listdir:
+            with (
+                patch("os.listdir") as mock_listdir,
+                patch("os.path.getmtime", return_value=1.0),
+            ):
                 mock_isdir.return_value = True
                 mock_listdir.return_value = ["test.err", "file.txt"]
 
                 # Should find .err file and return
-                process._wait_for_error_file("/tmp/run", timeout=10)
+                process._wait_for_error_file("/tmp/run", timeout=10, jobname="test")
 
                 mock_listdir.assert_called_with("/tmp/run")
 

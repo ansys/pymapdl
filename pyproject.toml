@@ -85,7 +85,7 @@ tests = [
   "pytest-timeout==2.4.0",
   "pytest==9.2.0",
   "scipy==1.18.1",
-  "vtk==9.7.2",
+  "vtk==9.7.3",
 ]
 
 doc = [
@@ -110,7 +110,7 @@ doc = [
   "pytest-sphinx==0.7.1",
   "pythreejs==2.4.2",
   "sphinx-autobuild==2025.8.25",
-  "sphinx-autodoc-typehints==3.17.11",
+  "sphinx-autodoc-typehints==3.17.13",
   "sphinx-copybutton==0.5.2",
   "sphinx-design==0.8.0",
   "sphinx-gallery==0.22.1",
@@ -120,12 +120,12 @@ doc = [
   "sphinxcontrib-svg2pdfconverter==2.1.0",
   "sphinxcontrib-websupport==2.0.0",
   "sphinxemoji==0.3.2",
-  "vtk==9.7.2",
+  "vtk==9.7.3",
 ]
 
 [dependency-groups]
 
-tox = ["tox==4.68.3"]
+tox = ["tox==4.70.0"]
 
 [tool.flit.module]
 name = "ansys.mapdl.core"
