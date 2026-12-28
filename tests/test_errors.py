@@ -513,6 +513,29 @@ def test_protect_grpc_translates_resource_exhausted_error(details, expected_limi
     assert len(attempts) == 1
 
 
+def test_protect_grpc_does_not_pass_retry_options_to_wrapped_function():
+    """Retry options are used by 'protect_grpc' and not passed to the wrapped
+    function, which does not accept them."""
+    mock_mapdl = MagicMock(spec=MapdlGrpc)
+    mock_mapdl._log = MagicMock()
+    mock_mapdl._exited = False
+    mock_mapdl.exited = False
+    mock_mapdl.is_alive = True
+    attempts = []
+
+    @protect_grpc
+    def flaky(self, value):
+        attempts.append(value)
+        if len(attempts) == 1:
+            raise _FakeRpcError(grpc.StatusCode.UNAVAILABLE, "transient")
+        return value
+
+    out = flaky(mock_mapdl, "ok", n_attempts=1, initial_backoff=0, multiplier_backoff=1)
+
+    assert out == "ok"
+    assert attempts == ["ok", "ok"]
+
+
 def test_protect_grpc_stops_retrying_after_failed_reconnect(tmp_path):
     """A failed reconnect raises at once instead of retrying on a dead channel."""
     mock_mapdl = _dead_mapdl(tmp_path)
