@@ -27,6 +27,7 @@ import pathlib
 import weakref
 
 from ansys.api.mapdl.v0 import mapdl_pb2
+
 import numpy as np
 
 from .constants import ANSYS_VALUE_TYPE

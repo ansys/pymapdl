@@ -29,7 +29,6 @@ from unittest.mock import MagicMock, Mock, patch
 import weakref
 
 from ansys.api.mapdl.v0 import mapdl_pb2 as pb_types
-import grpc
 from grpc._channel import _InactiveRpcError
 import pytest
 
@@ -39,6 +38,7 @@ from ansys.mapdl.core.errors import MapdlExitedError
 from ansys.mapdl.core.mapdl_core import _MapdlCore
 from ansys.mapdl.core.mapdl_grpc import MapdlGrpc, MapdlRuntimeError
 from conftest import requires
+import grpc
 
 
 def _make_mock_mapdl():

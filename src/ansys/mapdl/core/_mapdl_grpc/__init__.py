@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 
     from ansys.api.mapdl.v0 import mapdl_pb2_grpc as mapdl_grpc
     from ansys.platform.instancemanagement import Instance as PIM_Instance
+
     import grpc
 
     class _GrpcMixinBase:

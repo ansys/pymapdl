@@ -30,9 +30,10 @@ then downloads and caches its values.
 
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
-import numpy as np
 from numpy.lib.mixins import NDArrayOperatorsMixin
 from numpy.typing import NDArray
+
+import numpy as np
 
 if TYPE_CHECKING:  # pragma: no cover
     from ansys.mapdl.core.mapdl import MapdlBase

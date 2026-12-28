@@ -33,13 +33,13 @@ import weakref
 
 from ansys.api.mapdl.v0 import mapdl_pb2_grpc as mapdl_grpc
 from ansys.tools.common.versioning import version_string_as_tuple
-import grpc
 
 from ansys.mapdl.core.errors import (
     MapdlConnectionError,
     MapdlDidNotStart,
     MapdlRuntimeError,
 )
+import grpc
 
 from . import _GrpcMixinBase
 
