@@ -781,7 +781,7 @@ class MapdlGrpc(
         """
         return self._mapdl_on_hpc
 
-    @protect_grpc
+    @protect_grpc(retry=False)
     def _send_command(
         self, cmd: str, mute: bool = False
     ) -> Optional[str]:  # numpydoc ignore=RT01
@@ -803,7 +803,7 @@ class MapdlGrpc(
             return resp.strip()
         return ""
 
-    @protect_grpc
+    @protect_grpc(retry=False)
     def _send_command_stream(self, cmd, verbose=False) -> str:  # numpydoc ignore=RT01
         """Send a command and expect a streaming response"""
         request = pb_types.CmdRequest(command=cmd)
@@ -1240,7 +1240,7 @@ class MapdlGrpc(
                 **kwargs,
             )
 
-    @protect_grpc
+    @protect_grpc(retry=False)
     def _stream_input(
         self,
         fname="",
