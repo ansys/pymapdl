@@ -44,6 +44,11 @@ from . import _GrpcMixinBase
 # bound enforced by 'MapdlGrpc._ctrl_exit'.
 CTRL_EXIT_HARD_TIMEOUT_BUFFER_S = 3.0
 
+# Bounded wait for a connecting channel to reach 'READY' in 'is_alive'. Use
+# gRPC's connectivity machinery instead of issuing an RPC while the channel is
+# still connecting because deadlines can be unreliable after the peer dies.
+IS_ALIVE_CHANNEL_SETTLE_TIMEOUT_S = 5.0
+
 
 class _GrpcHealthMixin(_GrpcMixinBase):
     """Liveness checks, in-flight call tracking and control requests."""
@@ -173,20 +178,38 @@ class _GrpcHealthMixin(_GrpcMixinBase):
         --------
         >>> mapdl.wait_until_healthy(timeout=10.0)
         """
-        import concurrent.futures
-
-        # Use the public API to wait for channel readiness.
-        state_future = grpc.channel_ready_future(self._channel)
-        try:
-            state_future.result(timeout=timeout)
-        except concurrent.futures.TimeoutError:
-            current_state = self.channel_state
+        if not self._channel_settles(timeout):
             raise MapdlConnectionError(
                 f"Channel did not become healthy within {timeout} seconds. "
-                f"Current state: {current_state}"
+                f"Current state: {self.channel_state}"
             )
 
         self._log.debug("Channel is healthy and ready for use.")
+
+    def _channel_settles(self, timeout: float) -> bool:
+        """Wait for the channel to reach the ``READY`` state.
+
+        Parameters
+        ----------
+        timeout : float
+            Maximum time in seconds to wait for the channel to become ready.
+
+        Returns
+        -------
+        bool
+            ``True`` if the channel became ready within ``timeout``, and
+            ``False`` otherwise.
+        """
+        import concurrent.futures
+
+        future = grpc.channel_ready_future(self._channel)
+        try:
+            future.result(timeout=timeout)
+            return True
+        except concurrent.futures.TimeoutError:
+            return False
+        finally:
+            future.cancel()
 
     @property
     def is_alive(self) -> bool:
@@ -197,9 +220,9 @@ class _GrpcHealthMixin(_GrpcMixinBase):
         bool
             True if the MAPDL instance is alive, False otherwise.
         """
-        if self.channel_state not in ["IDLE", "READY", None]:
+        if self.channel_state in ["TRANSIENT_FAILURE", "SHUTDOWN"]:
             self._log.debug(
-                "MAPDL instance is not alive because the channel is not 'IDLE' o 'READY'."
+                "MAPDL instance is not alive because the channel is in a dead state."
             )
             return False
 
@@ -218,6 +241,18 @@ class _GrpcHealthMixin(_GrpcMixinBase):
 
         if self._stub is None:
             self._log.debug("MAPDL instance is not alive because it is not connected.")
+            return False
+
+        if self.channel_state == "CONNECTING" and not self._channel_settles(
+            IS_ALIVE_CHANNEL_SETTLE_TIMEOUT_S
+        ):
+            # A connecting channel is a normal transient on a fresh connection,
+            # but it is also the steady state of a peer that has died. Avoid an
+            # RPC until gRPC's connectivity machinery confirms readiness.
+            self._log.debug(
+                "MAPDL instance is not alive because the channel did not "
+                f"become ready within {IS_ALIVE_CHANNEL_SETTLE_TIMEOUT_S} seconds."
+            )
             return False
 
         try:
@@ -244,7 +279,7 @@ class _GrpcHealthMixin(_GrpcMixinBase):
                         pb_types.CmdRequest(command="/COM"), timeout=1.0
                     )
                 except Exception as cmd_error:
-                    self._log.debug(
+                    self._log.warning(
                         f"MAPDL instance is not alive because '/COM' also failed with:\n{cmd_error}"
                     )
                     return False
@@ -252,14 +287,18 @@ class _GrpcHealthMixin(_GrpcMixinBase):
                     "MAPDL instance is alive because '/COM' succeeded after 'Ctrl' returned UNIMPLEMENTED."
                 )
                 return True
-            self._log.debug(
+            self._log.warning(
                 f"MAPDL instance is not alive because retrieving version failed with:\n{error}"
             )
             return False
         except Exception as error:
             if self._exited:
+                self._log.debug(
+                    "MAPDL instance is not alive because retrieving version failed "
+                    f"after MAPDL exited with:\n{error}"
+                )
                 return False
-            self._log.debug(
+            self._log.warning(
                 f"MAPDL instance is not alive because retrieving version failed with:\n{error}"
             )
             return False
