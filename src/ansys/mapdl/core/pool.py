@@ -35,7 +35,11 @@ from ansys.mapdl.core import _HAS_ATC, _HAS_TQDM, LOG, launch_mapdl
 from ansys.mapdl.core.constants import LOCALHOST, MAPDL_DEFAULT_PORT
 from ansys.mapdl.core.errors import MapdlDidNotStart, MapdlRuntimeError, VersionError
 from ansys.mapdl.core.launcher.config import resolve_start_instance
-from ansys.mapdl.core.launcher.network import check_port_status
+from ansys.mapdl.core.launcher.network import (
+    check_port_status,
+    release_port,
+    reserve_port,
+)
 from ansys.mapdl.core.misc import (
     check_valid_ip,
     create_temp_dir,
@@ -55,17 +59,22 @@ else:
 
 
 def available_ports(n_ports: int, starting_port: int = MAPDL_DEFAULT_PORT) -> List[int]:
-    """Return a list the first ``n_ports`` ports starting from ``starting_port``."""
+    """Reserve and return the first ``n_ports`` available ports from ``starting_port``.
+
+    ``launch_mapdl`` releases each port once its instance is started.
+    """
 
     LOG.debug(f"Getting {n_ports} available ports starting from {starting_port}.")
     port = starting_port
     ports: List[int] = []
     while port < 65536 and len(ports) < n_ports:
-        if check_port_status(port).available:
+        if check_port_status(port).available and reserve_port(port):
             ports.append(port)
         port += 1
 
     if len(ports) < n_ports:
+        for reserved in ports:
+            release_port(reserved)
         raise MapdlRuntimeError(
             f"There are not {n_ports} available ports between {starting_port} and 65536"
         )

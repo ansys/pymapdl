@@ -59,6 +59,7 @@ class MapdlInProcess(MapdlBase):
             raise ValueError("Empty commands not allowed")
         if len(command) > 639:
             raise ValueError("Maximum command length mut be less than 640 characters")
+        self._command_count += 1
         return self._in_process_backend.run_command(command, verbose, mute).strip()
 
     def wrinqr(self, key: int) -> int:
@@ -74,6 +75,7 @@ class MapdlInProcess(MapdlBase):
         mute: bool = False,
         **_,
     ):
+        self._command_count += 1
         return self._in_process_backend.input_file(
             fname, ext, dir_, int(line or 0), int(log or 0), mute
         )
