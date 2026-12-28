@@ -26,6 +26,7 @@
    Mapdl.exit
    Mapdl.exited
    Mapdl.exiting
+   Mapdl.export_mesh
    Mapdl.file_type_for_plots
    Mapdl.finish_job_on_exit
    Mapdl.force_output
