@@ -158,8 +158,6 @@ addopts = [
   "--random-order",
   "--random-order-bucket=class",
   "--report-log-exclude-logs-on-passed-tests",
-  "--reruns-delay=4",
-  "--reruns=1",
   "--strict-markers",
   "--timeout=180",
   # The default "signal" method relies on SIGALRM being handled between
