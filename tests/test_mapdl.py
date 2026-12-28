@@ -35,8 +35,6 @@ import time
 from unittest.mock import MagicMock, PropertyMock, call, patch
 from warnings import catch_warnings
 
-import grpc
-import numpy as np
 import psutil
 import pytest
 
@@ -53,6 +51,8 @@ from conftest import (
     has_dependency,
     requires,
 )
+import grpc
+import numpy as np
 
 if has_dependency("pyvista"):
     from pyvista import MultiBlock
@@ -1451,14 +1451,18 @@ def test_cwd(mapdl, cleared, tmpdir):
         assert pathlib.Path(mapdl.directory) == pathlib.Path(tempdir_)
 
         wrong_path = "wrong_path"
-        with pytest.raises(IncorrectWorkingDirectory, match="working directory"):
+        error = MapdlCommandIgnoredError(
+            "The working directory specified (wrong_path) is not a directory."
+        )
+        with (
+            patch.object(mapdl, "_run", side_effect=error) as run_mock,
+            pytest.raises(IncorrectWorkingDirectory, match="working directory"),
+        ):
             mapdl.directory = wrong_path
+        run_mock.assert_called_once()
 
     finally:
         mapdl.cwd(old_path)
-
-    # we need to flush the error output
-    mapdl.slashdelete("anstmp")
 
 
 def test_inquire_apdl(mapdl, cleared):
