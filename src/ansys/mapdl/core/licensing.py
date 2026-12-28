@@ -358,10 +358,15 @@ class LicenseChecker:
             stderr=subprocess.STDOUT,
             env=env,
         )  # nosec B603
-        if process.stdout:
-            output = process.stdout.read().decode()
-        else:
-            output = ""
+        try:
+            stdout, _ = process.communicate(timeout=self._timeout)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.communicate()
+            raise TimeoutError(
+                f"License checkout did not finish within {self._timeout} seconds."
+            )
+        output = stdout.decode() if stdout else ""
 
         t_elap = time.time() - tstart
         LOG.debug(f"License check complete in {t_elap:.2} seconds.\n")
