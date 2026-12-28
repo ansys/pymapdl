@@ -264,6 +264,38 @@ uses a hidden temporary label and erases that column after retrieving the
 array.
 
 
+.. _ref_command_status:
+
+Show the status of long commands
+--------------------------------
+
+A long command, such as a solve, blocks Python until it finishes. To see
+which command is running and for how long, pass ``progress=True``:
+
+.. code:: python
+
+    mapdl.solve(progress=True)
+
+.. code:: text
+
+    SOLVE: running [00:12]
+
+Nothing is shown for commands that finish in less than 2 seconds. The status
+goes to standard error, so standard output and the returned text are
+unchanged. The ``run()``, ``solve()``, ``lssolve()``, ``input()``, and
+``input_strings()`` methods accept the ``progress`` argument. To show the
+status of every long command in a session, set the
+:attr:`progress <ansys.mapdl.core.Mapdl.progress>` attribute:
+
+.. code:: python
+
+    mapdl.progress = True
+
+The ``progress`` and ``verbose`` arguments cannot be combined, since
+``verbose`` prints the raw MAPDL output instead. Only gRPC sessions show the
+status. Console and in-process sessions ignore the ``progress`` setting.
+
+
 MAPDL macros
 ------------
 Note that macros created within PyMAPDL (rather than loaded from
@@ -1188,9 +1220,15 @@ Table-1_ Comprehensive information on commands that are unavailable
   +---------------------------+-------------------+------------------------+-----------------------------------------+----------------------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------+
   | **Others commands**       | * ``*DEL``        | |:x:| Not available    | |:x:| Not available                     | |:white_check_mark:| Works                   | It is recommended to use Python variables (use Python memory) instead of MAPDL variables.                                                               |
   |                           +-------------------+------------------------+-----------------------------------------+----------------------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------+
+  |                           | * ``*DPF``        | |:x:| Not available    | |:white_check_mark:| Works (see notes)  | |:white_check_mark:| Works (see notes)       | Only works after ``*PLUG,LOAD,PluginDPF`` (see :ref:`plugin manager <ref_plugin_user_guide>`). Otherwise, MAPDL shows a warning.                        |
+  |                           +-------------------+------------------------+-----------------------------------------+----------------------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------+
+  |                           | * ``*PLUG``       | |:x:| Not available    | |:white_check_mark:| Works              | |:white_check_mark:| Works                   | Use ``mapdl.plugins`` (:class:`ansPlugin <ansys.mapdl.core.plugin.ansPlugin>`, see :ref:`plugin manager <ref_plugin_user_guide>`) to manage plugins.    |
+  |                           +-------------------+------------------------+-----------------------------------------+----------------------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------+
   |                           | * ``/BATCH``      | |:x:| Not available    | |:x:| Not available                     | |:exclamation:| Ignored by MAPDL.            | It does not make sense in a PyMAPDL session.                                                                                                            |
   |                           +-------------------+------------------------+-----------------------------------------+----------------------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------+
   |                           | * ``/EOF``        | |:x:| Not available    | |:x:| Not available                     | |:x:| PyMAPDL shows an exception             | To stop the server, use :func:`mapdl.exit() <ansys.mapdl.core.Mapdl.exit>`                                                                              |
+  |                           +-------------------+------------------------+-----------------------------------------+----------------------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------+
+  |                           | * ``C***``        | |:x:| Not available    | |:white_check_mark:| Works              | |:white_check_mark:| Works                   | Writes a comment line to the output. In Python, use :meth:`mapdl.com() <ansys.mapdl.core.Mapdl.com>`, which also substitutes ``%`` parameters.          |
   |                           +-------------------+------------------------+-----------------------------------------+----------------------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------+
   |                           | * ``UNDO``        | |:x:| Not available    | |:x:| Not available                     | |:exclamation:| MAPDL shows a warning        | It does not undo any command.                                                                                                                           |
   +---------------------------+-------------------+------------------------+-----------------------------------------+----------------------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------------+
@@ -1255,6 +1293,10 @@ are unsupported.
 | * ``*VWRITE`` | |:x:| Not available                                                                                                             | |:white_check_mark:| Available   | |:exclamation:| Only in :attr:`Mapdl.non_interactive <ansys.mapdl.core.Mapdl.non_interactive>`                       | If you are working in a local session, it is recommended you use Python function such as ``open``.  |
 +---------------+---------------------------------------------------------------------------------------------------------------------------------+----------------------------------+----------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------+
 | * ``*MWRITE`` | |:x:| Not available                                                                                                             | |:white_check_mark:| Available   | |:exclamation:| Only in :attr:`Mapdl.non_interactive <ansys.mapdl.core.Mapdl.non_interactive>`                       | If you are working in a local session, it is recommended you use Python function such as ``open``.  |
++---------------+---------------------------------------------------------------------------------------------------------------------------------+----------------------------------+----------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------+
+| * ``*PYTHON`` | |:x:| Not available                                                                                                             | |:white_check_mark:| Available   | |:x:| Breaks the session. Only in :attr:`Mapdl.non_interactive <ansys.mapdl.core.Mapdl.non_interactive>`             | Send the whole ``*PYTHON`` to ``*ENDPY`` block, or run the Python code in your session instead.     |
++---------------+---------------------------------------------------------------------------------------------------------------------------------+----------------------------------+----------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------+
+| * ``*ENDPY``  | |:x:| Not available                                                                                                             | |:white_check_mark:| Available   | |:x:| PyMAPDL shows an exception. Only in :attr:`Mapdl.non_interactive <ansys.mapdl.core.Mapdl.non_interactive>`     | Closes a ``*PYTHON`` block. On its own, MAPDL shows a warning and ignores it.                       |
 +---------------+---------------------------------------------------------------------------------------------------------------------------------+----------------------------------+----------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------+
 | * ``LSWRITE`` | |:white_check_mark:| Available (Internally running in :attr:`Mapdl.non_interactive <ansys.mapdl.core.Mapdl.non_interactive>`)   | |:white_check_mark:| Available   | |:exclamation:| Only in :attr:`Mapdl.non_interactive <ansys.mapdl.core.Mapdl.non_interactive>`                       |                                                                                                     |
 +---------------+---------------------------------------------------------------------------------------------------------------------------------+----------------------------------+----------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------+

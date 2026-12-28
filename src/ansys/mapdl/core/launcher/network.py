@@ -27,6 +27,7 @@ and managing network connections.
 """
 
 import socket
+import threading
 from typing import Optional
 
 import psutil
@@ -34,6 +35,59 @@ import psutil
 from ansys.mapdl.core import LOG
 
 from .models import PortStatus
+
+# Ports handed out to launches in this process that MAPDL may not have bound yet.
+_reserved_ports: set[int] = set()
+_reserved_ports_lock = threading.Lock()
+
+
+def reserve_port(port: int) -> bool:
+    """Reserve a port for a launch in this process.
+
+    Parameters
+    ----------
+    port : int
+        Port number to reserve.
+
+    Returns
+    -------
+    bool
+        ``True`` if the port was reserved, ``False`` if another launch in
+        this process already holds it.
+
+    Examples
+    --------
+    >>> from ansys.mapdl.core.launcher.network import release_port, reserve_port
+    >>> reserve_port(50052)
+    True
+    >>> reserve_port(50052)
+    False
+    >>> release_port(50052)
+    """
+    with _reserved_ports_lock:
+        if port in _reserved_ports:
+            return False
+        _reserved_ports.add(port)
+        return True
+
+
+def release_port(port: int) -> None:
+    """Release a port reserved with :func:`reserve_port`.
+
+    Releasing a port that is not reserved does nothing.
+
+    Parameters
+    ----------
+    port : int
+        Port number to release.
+
+    Examples
+    --------
+    >>> from ansys.mapdl.core.launcher.network import release_port
+    >>> release_port(50052)
+    """
+    with _reserved_ports_lock:
+        _reserved_ports.discard(port)
 
 
 def check_port_status(port: int, host: str = "127.0.0.1") -> PortStatus:
@@ -109,11 +163,13 @@ def check_port_status(port: int, host: str = "127.0.0.1") -> PortStatus:
 
 
 def find_available_port(start_port: int = 50052, max_attempts: int = 100) -> int:
-    """Find an available network port starting from a base port.
+    """Find and reserve an available network port starting from a base port.
 
     Searches for an available port by incrementing from start_port up to
     max_attempts times. Useful for automatically finding a free port when
-    the default is in use.
+    the default is in use. The returned port is reserved with
+    :func:`reserve_port`, so other launches in this process skip it until
+    :func:`release_port` is called.
 
     Parameters
     ----------
@@ -155,7 +211,7 @@ def find_available_port(start_port: int = 50052, max_attempts: int = 100) -> int
     for offset in range(max_attempts):
         port = start_port + offset
         status = check_port_status(port)
-        if status.available:
+        if status.available and reserve_port(port):
             LOG.debug(f"Found available port: {port}")
             return port
 
@@ -212,9 +268,10 @@ def _check_port_socket(port: int, host: str) -> bool:
 def get_process_at_port(port: int) -> Optional[psutil.Process]:
     """Get the process listening on a specific port.
 
-    Iterates through all running processes to find one that has a network
-    connection listening on the specified port. Handles permission errors
-    gracefully.
+    Lists the system TCP connections once and returns the process owning a
+    socket in the ``LISTEN`` state on the specified port. Client sockets
+    that only use the port as a local address are ignored. Handles
+    permission errors gracefully.
 
     Parameters
     ----------
@@ -230,7 +287,7 @@ def get_process_at_port(port: int) -> Optional[psutil.Process]:
     ------
     None
         Permission errors (psutil.AccessDenied, psutil.NoSuchProcess) are
-        caught and iteration continues
+        caught and ``None`` is returned
 
     Examples
     --------
@@ -243,21 +300,20 @@ def get_process_at_port(port: int) -> Optional[psutil.Process]:
 
     Notes
     -----
-    - May be slow on systems with many processes
     - Requires appropriate system permissions for process information
-    - Returns None if any process cannot be accessed (e.g., system processes)
+    - Returns None if the owning process cannot be identified
     """
-    for proc in psutil.process_iter():
-        try:
-            # Check if we can access the process connections
-            connections = proc.net_connections()
-        except (psutil.AccessDenied, psutil.NoSuchProcess):
-            continue
+    try:
+        connections = psutil.net_connections("tcp")
+    except psutil.AccessDenied:
+        return None
 
-        # Check if any connection uses the port
-        for conn in connections:
-            if conn.laddr.port == port:
-                return proc
+    for conn in connections:
+        if conn.status == psutil.CONN_LISTEN and conn.laddr.port == port and conn.pid:
+            try:
+                return psutil.Process(conn.pid)
+            except psutil.NoSuchProcess:
+                continue
 
     return None
 

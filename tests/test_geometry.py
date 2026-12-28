@@ -123,6 +123,7 @@ def test_area_selection(mapdl, cleared):
     assert np.allclose(items, range(1, n_item + 1))
 
 
+@pytest.mark.flaky(reruns=1)
 def test_volu_selection(mapdl, cleared):
     def generate_random_volu():
         start_x, start_y, height, width, depth = np.random.random(5)

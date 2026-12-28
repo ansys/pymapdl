@@ -147,12 +147,15 @@ def test_process_run_response_returns_response_and_checks_errors():
 def test_process_run_response_takes_screenshot_for_plot_commands():
     core = _bare_core()
     core._ignore_errors = True
-    core.screenshot = Mock(return_value="plot.png")
+    core._screenshot_from_output = Mock(return_value="plot.png")
 
     with patch("ansys.mapdl.core._mapdl_core.plotting.PLOT_COMMANDS", ["KPLO"]):
         assert core._process_run_response("output", "KPLO", "a.png") == "plot.png"
 
-    core.screenshot.assert_called_once_with(savefig="a.png", default_name="plot")
+    core._screenshot_from_output.assert_called_once_with(
+        "output", savefig="a.png", default_name="plot"
+    )
+    assert core._response == "output"
 
 
 # --------------------------------------------------------------------------
@@ -721,7 +724,7 @@ def test_lgwrite_removes_grpc_out_redirects(tmp_path, line, removed):
 
     class Base:
         def lgwrite(self, fname="", ext="", kedit="", **kwargs):
-            Path(fname).write_text(f"{line}\nN,1,0,0,0\n")
+            Path(fname.strip("'")).write_text(f"{line}\nN,1,0,0,0\n")
 
     class Client(_ExtendedFileCommandsMixin, Base):
         is_local = True

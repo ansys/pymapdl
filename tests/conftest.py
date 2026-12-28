@@ -25,6 +25,7 @@ from collections.abc import Generator
 import os
 from pathlib import Path
 from shutil import get_terminal_size
+import socket
 from sys import platform
 from typing import Any
 from unittest.mock import patch
@@ -125,6 +126,7 @@ requires_on_cicd = pytest.mark.skipif(
 
 def requires(requirement: str):
     """Check requirements"""
+    dependency = requirement  # import names are case-sensitive (``IPython``)
     requirement = requirement.lower()
 
     if "grpc" == requirement:
@@ -167,7 +169,7 @@ def requires(requirement: str):
         return pytest.mark.gui
 
     else:
-        return requires_dependency(requirement)
+        return requires_dependency(dependency)
 
 
 def requires_dependency(dependency: str):
@@ -217,7 +219,7 @@ if has_dependency("pyvista"):
 from ansys.mapdl.core.errors import MapdlExitedError, MapdlRuntimeError
 from ansys.mapdl.core.examples import vmfiles
 from ansys.mapdl.core.launcher import launch_mapdl
-from ansys.mapdl.core.launcher.config import resolve_start_instance
+from ansys.mapdl.core.launcher.config import resolve_port, resolve_start_instance
 from ansys.mapdl.core.mapdl_core import VALID_DEVICES
 from ansys.mapdl.core.plotting import GraphicsBackend
 
@@ -559,6 +561,15 @@ def restore_connection(mapdl) -> None:
         mapdl.reconnect_to_mapdl()
 
 
+@pytest.fixture(autouse=True)
+def clear_reserved_ports() -> Generator[None, None, None]:
+    """Stop port reservations made with mocked port checks leaking between tests."""
+    from ansys.mapdl.core.launcher import network
+
+    yield
+    network._reserved_ports.clear()
+
+
 @pytest.fixture(autouse=True, scope="function")
 def run_before_and_after_tests(
     request: pytest.FixtureRequest,
@@ -794,6 +805,15 @@ def mapdl(request, tmpdir_factory):
 
     # don't allow mapdl to exit upon collection unless mapdl is local
     cleanup = START_INSTANCE
+
+    if not START_INSTANCE:
+        # Skip, rather than error, every MAPDL test when nothing listens on the port.
+        ip = os.environ.get("PYMAPDL_IP", "127.0.0.1")
+        port = resolve_port(None)
+        try:
+            socket.create_connection((ip, port), timeout=5).close()
+        except OSError:
+            pytest.skip(f"No MAPDL instance reachable at {ip}:{port}.")
 
     mapdl = launch_mapdl(
         override=True,

@@ -247,43 +247,7 @@ def _validate_resource_availability(
 
 
 def _validate_port_availability(config: LaunchConfig, result: ValidationResult) -> None:
-    """Validate that gRPC port is available if starting new instance.
-
-    Checks port availability using socket binding and process inspection.
-    Distinguishes between ports used by MAPDL (which may be handled) and
-    ports used by other processes (which prevent launch).
-
-    Parameters
-    ----------
-    config : LaunchConfig
-        Launch configuration with port and ip settings
-    result : ValidationResult
-        Result object to update with errors/warnings
-
-    Returns
-    -------
-    None
-
-    Raises
-    ------
-    None
-        Errors/warnings added to result
-
-    Examples
-    --------
-    Validation is internal, called by validate_config():
-
-    >>> from ansys.mapdl.core.launcher.validation import validate_config
-    >>> config = LaunchConfig(port=50052, ...)
-    >>> result = validate_config(config)
-
-    Notes
-    -----
-    - Internal utility function
-    - Skipped if start_instance is False
-    - Specific error message for MAPDL vs other processes
-    - Exceptions from network module handled gracefully
-    """
+    """Add an error when the gRPC port is busy, whatever ``override`` is."""
     if not config.start_instance:
         # If not starting instance, port validation is less critical
         # We'll still check if we can connect, but that's done elsewhere
@@ -297,18 +261,10 @@ def _validate_port_availability(config: LaunchConfig, result: ValidationResult) 
 
         if not status.available:
             if status.used_by_mapdl:
-                if config.override:
-                    # override=True means the caller wants to stop the existing
-                    # MAPDL process and start a fresh one — this is expected.
-                    LOG.debug(
-                        f"Port {config.port} is in use by MAPDL but override=True; "
-                        f"the existing instance will be stopped before launch."
-                    )
-                else:
-                    result.add_error(
-                        f"Port {config.port} is already in use by another MAPDL instance. "
-                        f"Please specify a different port or stop the existing instance."
-                    )
+                result.add_error(
+                    f"Port {config.port} is already in use by another MAPDL instance. "
+                    f"Please specify a different port or stop the existing instance."
+                )
             else:
                 result.add_error(
                     f"Port {config.port} is already in use by another process. "

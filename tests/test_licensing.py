@@ -145,6 +145,25 @@ def test_check_mech_license_available_fail(license_checker):
         license_checker._check_mech_license_available(TEST_NET_3)
 
 
+def test_check_mech_license_available_list_of_licenses(license_checker):
+    with (
+        patch.object(
+            licensing, "get_ansys_license_utility_path", return_value="ansysli_util"
+        ),
+        patch.object(licensing.os.path, "isfile", return_value=True),
+        patch.object(licensing.subprocess, "Popen") as mock_popen,
+    ):
+        mock_popen.return_value.stdout = io.BytesIO(b"")
+        assert license_checker._check_mech_license_available(
+            licenses=["meba", "mech_2"]
+        )
+
+    assert [c.args[0][1:] for c in mock_popen.call_args_list] == [
+        ["-checkout", "meba"],
+        ["-checkout", "mech_2"],
+    ]
+
+
 def test_get_ansys_license_debug_file_tail_timeout(license_checker):
     with pytest.raises(TimeoutError):
         msg = licensing.get_ansys_license_debug_file_tail(
@@ -325,6 +344,26 @@ def test_license_wait(tmpdir):
 
     assert license_checker.check()
     mock_popen.assert_called()
+
+
+@pytest.mark.parametrize("dirname", ["ansys inc", "ansys_inc"])
+def test__checkout_license_passes_unquoted_exe_path(tmpdir, dirname):
+    fake_util_path = tmpdir.mkdir(dirname).join("ansysli_util")
+    fake_util_path.write("")
+
+    with (
+        patch.object(
+            licensing,
+            "get_ansys_license_utility_path",
+            return_value=str(fake_util_path),
+        ),
+        patch.object(licensing.subprocess, "Popen") as mock_popen,
+    ):
+        mock_popen.return_value.stdout = io.BytesIO(b"")
+        licensing.LicenseChecker()._checkout_license("meba")
+
+    args = mock_popen.call_args.args[0]
+    assert args == [str(fake_util_path), "-checkout", "meba"]
 
 
 def test_license_check():

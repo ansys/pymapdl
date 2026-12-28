@@ -444,6 +444,68 @@ def test_download(mapdl, cleared, tmpdir, files_to_download, expected_output):
         os.remove(file_)
 
 
+def test_download_creates_missing_parent_dirs(tmp_path):
+    mapdl = MapdlGrpc.__new__(MapdlGrpc)
+    mapdl._local = False
+    mapdl.list_files = lambda: ["myfile0.txt"]
+    mapdl.inquire = lambda strarray, func, arg1: True
+
+    def fake_download(
+        target_name, out_file_name=None, chunk_size=None, progress_bar=None
+    ):
+        with open(out_file_name, "w") as fid:
+            fid.write("data")
+
+    mapdl._download = fake_download
+    target_dir = tmp_path / "missing" / "nested"
+
+    mapdl.download("myfile0.txt", target_dir=str(target_dir))
+
+    assert (target_dir / "myfile0.txt").exists()
+
+
+def test_download_result_creates_missing_parent_dirs(tmp_path):
+    mapdl = MapdlGrpc.__new__(MapdlGrpc)
+    mapdl._local = False
+    mapdl._prioritize_thermal = False
+    mapdl.list_files = lambda: ["file.rst"]
+    mapdl.inquire = lambda strarray, func, arg1="": "file"
+
+    def fake_download(
+        target_name, out_file_name=None, chunk_size=None, progress_bar=None
+    ):
+        with open(out_file_name, "w") as fid:
+            fid.write("data")
+
+    mapdl._download = fake_download
+    path = tmp_path / "missing" / "nested"
+
+    mapdl.download_result(str(path))
+
+    assert (path / "file.rst").exists()
+
+
+def test_download_result_empty_path_uses_cwd(tmp_path, monkeypatch):
+    mapdl = MapdlGrpc.__new__(MapdlGrpc)
+    mapdl._local = False
+    mapdl._prioritize_thermal = False
+    mapdl.list_files = lambda: ["file.rst"]
+    mapdl.inquire = lambda strarray, func, arg1="": "file"
+
+    def fake_download(
+        target_name, out_file_name=None, chunk_size=None, progress_bar=None
+    ):
+        with open(out_file_name, "w") as fid:
+            fid.write("data")
+
+    mapdl._download = fake_download
+    monkeypatch.chdir(tmp_path)
+
+    mapdl.download_result(path="")
+
+    assert (tmp_path / "file.rst").exists()
+
+
 @pytest.mark.parametrize(
     "files_to_download,expected_output",
     [
@@ -880,7 +942,7 @@ def test_generic_grpc_exception(monkeypatch, grpc_channel):
 
 
 def test_failing_ctrl_does_not_recurse_through_is_alive(monkeypatch, grpc_channel):
-    """A failing 'Ctrl' retries 'N_ATTEMPTS' times, then marks MAPDL exited.
+    """A failing 'Ctrl' whose reconnect fails stops retrying and marks MAPDL exited.
 
     Regression: 'protect_grpc' calls 'is_alive' on retry, which used to call the
     protected '_ctrl' again, nesting retries until 'RecursionError'.
@@ -900,8 +962,8 @@ def test_failing_ctrl_does_not_recurse_through_is_alive(monkeypatch, grpc_channe
         mapdl._ctrl("VERSION")
 
     assert mapdl._exited
-    # 1 + N_ATTEMPTS '_ctrl' calls, plus one 'is_alive' probe per retry.
-    assert stub.Ctrl.call_count == 2 * errors.N_ATTEMPTS + 1
+    # One '_ctrl' call and one 'is_alive' probe; the failed reconnect ends the retries.
+    assert stub.Ctrl.call_count == 2
 
 
 def test_is_alive_falls_back_to_command_on_ctrl_unimplemented(

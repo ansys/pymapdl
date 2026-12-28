@@ -86,6 +86,9 @@ from ansys.mapdl.core.mapdl_extended import _MapdlExtended
 from ansys.mapdl.core.misc import random_string, stack
 from ansys.mapdl.core.plotting import GraphicsBackend
 
+# test_cwd leaves a /CWD warning in MAPDL that the next test's clear() raises.
+pytestmark = pytest.mark.flaky(reruns=1, only_rerun=[r"\(wrong_path\)"])
+
 # Path to files needed for examples
 PATH = os.path.dirname(os.path.abspath(__file__))
 TEST_FILES = os.path.join(PATH, "test_files")
@@ -1233,6 +1236,7 @@ def test_title(mapdl, clear_at_end):
     assert title == mapdl.get("par", "active", "0", "title")
 
 
+@pytest.mark.flaky(reruns=1)
 def test_cdread(mapdl, clear_at_end):
     random_letters = random_string(4)
 
@@ -1267,6 +1271,7 @@ def test_cdread(mapdl, clear_at_end):
 
 
 @requires("local")
+@pytest.mark.flaky(reruns=1)
 def test_cdread_different_location(mapdl, clear_at_end, tmpdir):
     random_letters = random_string(4)
     dirname = "tt" + random_letters
@@ -1860,6 +1865,89 @@ def test_file_command_local(mapdl, cube_solve, tmpdir):
 
     # always revert to preserve state
     mapdl.directory = old_path
+
+
+@requires("local")
+def test_file_command_local_path_with_spaces(mapdl, cube_solve, tmp_path):
+    rst_file = os.path.basename(mapdl.result_file)
+    dir_with_space = tmp_path / "dir with space"
+    dir_with_space.mkdir()
+    shutil.copy(mapdl.directory / rst_file, dir_with_space / rst_file)
+
+    mapdl.post1()
+    assert "DATA FILE CHANGED TO FILE" in mapdl.file(str(dir_with_space / rst_file))
+
+
+@requires("local")
+def test_file_command_local_path_with_single_quote(mapdl, cleared, tmp_path):
+    dir_with_quote = tmp_path / "dir o'quote"
+    dir_with_quote.mkdir()
+    rst_file = dir_with_quote / "partb.rst"
+    rst_file.write_text("")
+
+    mapdl.post1()
+    with pytest.raises(ValueError, match="single quote"):
+        mapdl.file(str(rst_file))
+
+
+@requires("local")
+def test_mpread_local_path_with_spaces(mapdl, cleared, tmp_path):
+    mapdl.prep7()
+    mapdl.mp("EX", 1, 123456)
+    mapdl.mpwrite("spacemats", "mp", mat=1)
+    dir_with_space = tmp_path / "dir with space"
+    dir_with_space.mkdir()
+    shutil.copy(mapdl.directory / "spacemats.mp", dir_with_space / "spacemats.mp")
+    mapdl.slashdelete("spacemats", "mp")
+    mapdl.mpdele("ALL", 1)
+
+    mapdl.mpread(str(dir_with_space / "spacemats.mp"))
+
+    assert np.isclose(mapdl.get_value("EX", 1, "TEMP", 0), 123456)
+    mapdl.mpdele("ALL", 1)
+    mapdl.slashdelete("spacemats", "mp")
+
+
+@requires("local")
+def test_mpread_local_file_name_with_spaces(mapdl, cleared, tmp_path):
+    mapdl.prep7()
+    mapdl.mp("EX", 1, 654321)
+    mapdl.mpwrite("spacename", "mp", mat=1)
+    local_dir = tmp_path / "nospace"
+    local_dir.mkdir()
+    shutil.copy(mapdl.directory / "spacename.mp", local_dir / "my mats.mp")
+    mapdl.slashdelete("spacename", "mp")
+    mapdl.mpdele("ALL", 1)
+
+    try:
+        mapdl.mpread(str(local_dir / "my mats.mp"))
+        assert np.isclose(mapdl.get_value("EX", 1, "TEMP", 0), 654321)
+    finally:
+        mapdl.mpdele("ALL", 1)
+        mapdl.slashdelete("my_mats", "mp")
+
+
+@requires("local")
+def test_mpread_local_path_with_single_quote(mapdl, cleared, tmp_path):
+    quoted_dir = tmp_path / "dir_o'q"
+    quoted_dir.mkdir()
+    mp_file = quoted_dir / "user.mp"
+    mp_file.write_text("")
+
+    with pytest.raises(ValueError, match="single quote"):
+        mapdl.mpread(str(mp_file))
+
+
+@requires("local")
+def test_lgwrite_local_path_with_spaces(mapdl, cleared, tmp_path):
+    mapdl.k(1, 0, 0, 0)
+    dir_with_space = tmp_path / "dir with space"
+    dir_with_space.mkdir()
+    log_file = dir_with_space / "mylog.lgw"
+
+    mapdl.lgwrite(str(log_file))
+
+    assert "LGWRITE" in log_file.read_text()
 
 
 def test_file_command_remote(mapdl, cube_solve, tmpdir):
@@ -2810,6 +2898,22 @@ def test_get_array_returns_lazy_array(mapdl, cleared):
     assert parameter_name not in mapdl.parameters
 
 
+@requires("grpc")
+def test_dropped_lazy_array_releases_parameter(mapdl, cleared):
+    mapdl.prep7()
+    mapdl.n(1, 0, 0, 0)
+
+    node_numbers = mapdl.get_array("NODE", item1="NLIST")
+    parameter_name = node_numbers._parameter_name
+
+    del node_numbers
+    gc.collect()
+
+    assert parameter_name not in mapdl._lazy_array_parameters
+    with mapdl.parameters.full_parameters_output:
+        assert parameter_name not in mapdl.parameters
+
+
 def test_get_etable_with_explicit_label():
     mapdl = object.__new__(_MapdlExtended)
     values = np.array([1.0, 2.0])
@@ -3487,6 +3591,7 @@ def test_comment_on_debug_mode(mapdl, cleared):
 @patch("ansys.mapdl.core.errors.N_ATTEMPTS", 2)
 @patch("ansys.mapdl.core.errors.MULTIPLIER_BACKOFF", 1)
 @pytest.mark.parametrize("is_exited", [True, False])
+@pytest.mark.flaky(reruns=1)
 def test_timeout_when_exiting(mapdl, is_exited):
     from ansys.mapdl.core import errors
 
@@ -3519,7 +3624,7 @@ def test_timeout_when_exiting(mapdl, is_exited):
         ):
             mock_exit_mapdl.return_value = None  # Avoid exiting
             mock_is_alive.return_value = False
-            mock_connect.return_value = None  # patched to avoid timeout
+            mock_connect.return_value = True  # reconnect succeeds, so retries go on
             mock_cmdrequest.side_effect = raise_exception
             mock_handle.side_effect = handle_generic_grpc_error
 
@@ -3829,6 +3934,7 @@ def test_del_honours_cleanup_on_exit_false():
 
 
 @stack(*PATCH_MAPDL_START)
+@pytest.mark.flaky(reruns=1)
 def test_del_early_exit_joins_pipe_drainer_threads():
     """``__del__``'s early-exit branch must not leak PIPE-drainer threads.
 

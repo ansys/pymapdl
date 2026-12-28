@@ -23,6 +23,7 @@
 
 """The execution MAPDL core responsibility mixin."""
 
+from contextlib import contextmanager
 from functools import wraps
 import os
 import re
@@ -31,10 +32,11 @@ import re
 # the input is controlled by the library. Excluding bandit check.
 import tempfile
 import time
-from typing import TYPE_CHECKING, Iterable, Optional
+from typing import TYPE_CHECKING, Iterable, Iterator, Optional
 from warnings import warn
 
 from ansys.mapdl.core import _HAS_DPF
+from ansys.mapdl.core._progress import VERBOSE_AND_PROGRESS
 from ansys.mapdl.core.commands import (
     CMD_BC_LISTING,
     CMD_LISTING,
@@ -45,6 +47,7 @@ from ansys.mapdl.core.commands import (
     inject_docs,
 )
 from ansys.mapdl.core.errors import (
+    ERROR_FILE_HEADERS,
     ComponentNoData,
     MapdlCommandBlockedError,
     MapdlCommandIgnoredError,
@@ -52,6 +55,7 @@ from ansys.mapdl.core.errors import (
     MapdlFileNotFoundError,
     MapdlInvalidRoutineError,
     MapdlRuntimeError,
+    _parse_mapdl_errors,
 )
 from ansys.mapdl.core.mapdl_types import MapdlFloat
 from ansys.mapdl.core.misc import random_string
@@ -63,7 +67,7 @@ if TYPE_CHECKING:  # pragma: no cover
 
 from ansys.mapdl.core.constants import MAX_PARAM_CHARS
 
-from .constants import _PERMITTED_ERRORS, INVAL_COMMANDS, INVAL_COMMANDS_SILENT
+from .constants import INVAL_COMMANDS, INVAL_COMMANDS_SILENT
 
 
 def parse_to_short_cmd(command):
@@ -79,7 +83,7 @@ def parse_to_short_cmd(command):
     'VPLO'
     """
     try:
-        short_cmd = command.split(",")[0]
+        short_cmd = command.split(",")[0].strip()
         return short_cmd[:4].upper()
     except Exception:  # pragma: no cover
         return
@@ -143,6 +147,57 @@ class _CoreExecutionMixin(_CoreMixinBase):
     """Static responsibility mixin for the MAPDL core facade."""
 
     _blocked_commands: frozenset[str] = frozenset()
+    _command_count: int = 0
+    _progress: bool = False
+    _progress_call: Optional[bool] = None
+
+    @property
+    def progress(self) -> bool:
+        """Show the status of long commands while they run.
+
+        When ``True``, a command still running after 2 seconds shows its
+        name and the elapsed time on standard error. The default is
+        ``False``, which prints nothing. Only gRPC sessions show the status;
+        console and in-process sessions ignore this setting.
+
+        A single call can override this setting with the ``progress``
+        keyword argument, for example ``mapdl.solve(progress=True)``.
+
+        Returns
+        -------
+        bool
+            Whether long commands show their status.
+
+        Examples
+        --------
+        Show the status of every long command in this session.
+
+        >>> mapdl.progress = True
+        >>> mapdl.solve()
+        SOLVE: running [00:12]
+        """
+        return self._progress
+
+    @progress.setter
+    def progress(self, value: bool) -> None:
+        self._progress = bool(value)
+
+    @contextmanager
+    def _progress_scope(self, progress: Optional[bool]) -> Iterator[None]:
+        """Apply a per-call ``progress`` value, if any, for the duration of the block."""
+        previous = self._progress_call
+        if progress is not None:
+            self._progress_call = progress
+        try:
+            yield
+        finally:
+            self._progress_call = previous
+
+    def _progress_for_call(self) -> bool:
+        """Return whether the command being run shows its status."""
+        if self._progress_call is not None:
+            return self._progress_call
+        return self._progress
 
     @property
     def blocked_commands(self) -> frozenset[str]:
@@ -391,7 +446,7 @@ class _CoreExecutionMixin(_CoreMixinBase):
         )
         return self.input_strings(commands=commands)
 
-    def input_strings(self, commands) -> str:
+    def input_strings(self, commands, *, progress: Optional[bool] = None) -> str:
         """
         Run several commands as a single block.
 
@@ -402,6 +457,11 @@ class _CoreExecutionMixin(_CoreMixinBase):
         commands : str or list of str
             Commands separated by new lines, or a list of commands strings.
             See example.
+
+        progress : bool, optional
+            Show the status of the block on standard error while it runs,
+            overriding :attr:`Mapdl.progress <ansys.mapdl.core.Mapdl.progress>`
+            for this call.
 
         Returns
         -------
@@ -449,7 +509,8 @@ class _CoreExecutionMixin(_CoreMixinBase):
         if self._store_commands:
             return None
         else:
-            self._flush_stored()
+            with self._progress_scope(progress):
+                self._flush_stored()
             return self._response
 
     def run(
@@ -488,10 +549,24 @@ class _CoreExecutionMixin(_CoreMixinBase):
               Prints the command to the screen before running it.
               Defaults to ``False``.
 
+            progress : :class:`bool`
+              Shows the status of the command on standard error while it
+              runs, overriding :attr:`Mapdl.progress
+              <ansys.mapdl.core.Mapdl.progress>` for this call. Cannot be
+              combined with ``verbose``. Ignored inside
+              :attr:`non_interactive <ansys.mapdl.core.Mapdl.non_interactive>`,
+              where the command only runs when the block exits.
+
         Returns
         -------
         str
             Command output from MAPDL.
+
+        Raises
+        ------
+        ValueError
+            If ``verbose`` and ``progress`` are both ``True``, if the command
+            spans several lines, or if it is longer than 639 characters.
 
         Notes
         -----
@@ -534,7 +609,10 @@ class _CoreExecutionMixin(_CoreMixinBase):
             # Console probably do not have this limitation, but I'm not certain.
             raise ValueError("Maximum command length must be less than 640 characters")
 
+        progress = kwargs.pop("progress", None)
         verbose, savefig, avoid_non_interactive = self._pop_run_kwargs(kwargs)
+        if verbose and progress:
+            raise ValueError(VERBOSE_AND_PROGRESS)
 
         # Early exit if on non-interactive.
         if self._store_commands and not avoid_non_interactive:
@@ -566,7 +644,8 @@ class _CoreExecutionMixin(_CoreMixinBase):
 
         short_cmd = parse_to_short_cmd(command)
         self._log.debug(f"Running (verbose: {verbose}, mute={mute}): '{command}'")
-        text = self._run(command, verbose=verbose, mute=mute)
+        with self._progress_scope(progress):
+            text = self._run(command, verbose=verbose, mute=mute)
 
         self._after_run(command)
 
@@ -667,7 +746,13 @@ class _CoreExecutionMixin(_CoreMixinBase):
         # special returns for certain geometry commands
         if short_cmd in plotting.PLOT_COMMANDS:
             self._log.debug("It is a plot command.")
-            return self.screenshot(savefig=savefig, default_name="plot")
+            try:
+                return self._screenshot_from_output(
+                    text, savefig=savefig, default_name="plot"
+                )
+            finally:
+                # The screenshot runs ``/SHOW``; keep the plot command's output.
+                self._response = response
 
         return self._response
 
@@ -728,7 +813,7 @@ class _CoreExecutionMixin(_CoreMixinBase):
             warn(text, UserWarning)
 
         # flag errors
-        if "*** ERROR ***" in flat_text:
+        if any(header in flat_text for header in ERROR_FILE_HEADERS):
             self._raise_output_errors(text)
 
     def _raise_output_errors(self, response):
@@ -744,68 +829,11 @@ class _CoreExecutionMixin(_CoreMixinBase):
         MapdlRuntimeError
             For most of the errors.
         """
-        # The logic is to iterate for each line. If the error header is found,
-        # we analyse the following 'lines_number' in other to get the full error method.
-        # Then with regex, we collect the error message, and raise it.
-        for index, each_line in enumerate(response.splitlines()):
-            if "*** ERROR ***" in each_line:
-                error_is_fine = False
-
-                # Extracting only the first 'lines_number' lines.
-                # This is important. Regex has problems parsing long messages.
-                lines_number = 20
-                if len(response.splitlines()) <= lines_number:
-                    partial_output = response
-                else:
-                    partial_output = "\n".join(
-                        response.splitlines()[index : (index + lines_number)]
-                    )
-
-                # Find the error message.
-                # Either ends with the beginning of another error message or with double empty line.
-                error_message = re.search(
-                    r"(\*\*\* ERROR \*\*\*.*?).*(?=\*\*\*|.*\n\n)",  # we might consider to use only one \n.
-                    partial_output,
-                    re.DOTALL,
-                )
-
-                if not error_message:
-                    # Since we couldn't find an error message, the full partial message (10 lines) is analysed
-                    self._log.debug(
-                        f"PyMAPDL could not identify the error message, the full partial message ({lines_number} lines) is analysed"
-                    )
-                    error_message = partial_output
-                else:
-                    # Catching only the first error.
-                    error_message = error_message.group(0)
-
-                # Trimming empty lines
-                error_message = "\n".join(
-                    [each for each in error_message.splitlines() if each]
-                )
-
-                # Checking for permitted error.
-                for each_error in _PERMITTED_ERRORS:
-                    permited_error_message = re.search(each_error, error_message)
-
-                    if permited_error_message:
-                        error_is_fine = True
-                        break
-
-                # Raising errors
-                if error_is_fine:
-                    self._log.warning(
-                        "PERMITTED ERROR: " + permited_error_message.string
-                    )
-                    continue
-                else:
-                    # We don't need to log exception because they already included in the main logger.
-                    # logger.error(response)
-                    # However, exceptions are recorded in the global logger which do not record
-                    # information of the instances name, hence we edit the error message.
-                    raise MapdlRuntimeError(
-                        f"\n\nError in instance {self.name}\n\n" + error_message
-                    )
+        for message in _parse_mapdl_errors(
+            response.splitlines(),
+            on_permitted=lambda msg: self._log.warning("PERMITTED ERROR: " + msg),
+        ):
+            raise MapdlRuntimeError(f"\n\nError in instance {self.name}\n\n{message}")
 
     def _check_parameter_name(self, param_name):
         """Checks if a parameter name is allowed or not."""
