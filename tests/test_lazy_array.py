@@ -22,11 +22,14 @@
 
 """Unit tests for lazy MAPDL array retrieval without a MAPDL instance."""
 
+import gc
+import sys
 from unittest.mock import MagicMock, call
 
 import numpy as np
 import pytest
 
+from ansys.mapdl.core.errors import MapdlExitedError
 from ansys.mapdl.core.lazy_array import LazyArray
 from ansys.mapdl.core.mapdl import MapdlBase
 from ansys.mapdl.core.mapdl_grpc import MapdlGrpc
@@ -454,6 +457,50 @@ def test_owned_parameter_cleanup_propagates_errors():
     with pytest.raises(RuntimeError, match="delete failed"):
         mapdl._cleanup_lazy_array_parameters()
 
+    assert mapdl._lazy_array_parameters == {parameter_name}
+
+
+def test_dropped_lazy_array_deletes_backing_parameter():
+    """A LazyArray garbage-collected unread must free its MAPDL parameter."""
+    mapdl = _mock_grpc_mapdl()
+    lazy = mapdl.get_array("NODE", item1="NLIST")
+    parameter_name = lazy._parameter_name
+
+    del lazy
+    gc.collect()
+
+    mapdl.run.assert_called_once_with(f"{parameter_name}=", mute=True)
+    assert not mapdl._lazy_array_parameters
+
+
+def test_dropped_lazy_array_ignores_exited_mapdl(monkeypatch):
+    """Dropping a LazyArray after MAPDL exited must not raise."""
+    unraisable = []
+    monkeypatch.setattr(sys, "unraisablehook", unraisable.append)
+    mapdl = _mock_grpc_mapdl()
+    lazy = mapdl.get_array("NODE", item1="NLIST")
+    parameter_name = lazy._parameter_name
+    mapdl.run.side_effect = MapdlExitedError("MAPDL exited")
+
+    del lazy
+    gc.collect()
+
+    mapdl.run.assert_called_once_with(f"{parameter_name}=", mute=True)
+    assert unraisable == []
+    assert mapdl._lazy_array_parameters == {parameter_name}
+
+
+def test_dropped_lazy_array_skips_delete_while_mapdl_busy():
+    """GC during a running command must not send a nested delete."""
+    mapdl = _mock_grpc_mapdl()
+    lazy = mapdl.get_array("NODE", item1="NLIST")
+    parameter_name = lazy._parameter_name
+    mapdl._busy = True
+
+    del lazy
+    gc.collect()
+
+    mapdl.run.assert_not_called()
     assert mapdl._lazy_array_parameters == {parameter_name}
 
 

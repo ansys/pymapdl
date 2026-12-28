@@ -23,7 +23,10 @@
 import gc
 import io
 import os
+from queue import Queue
 import subprocess
+import sys
+import textwrap
 import threading
 import time
 from unittest.mock import MagicMock, Mock, patch
@@ -35,6 +38,7 @@ from grpc._channel import _InactiveRpcError
 import pytest
 
 from ansys.mapdl.core import _progress
+from ansys.mapdl.core._mapdl_grpc.connection import _close_grpc_channels_at_exit
 from ansys.mapdl.core._progress import CommandMonitor
 from ansys.mapdl.core.errors import MapdlExitedError
 from ansys.mapdl.core.mapdl_core import _MapdlCore
@@ -313,6 +317,23 @@ def test_flush_stored_warns_when_temp_file_cannot_be_removed(tmp_path):
     mock_mapdl._log.warning.assert_called_once_with(
         "Unable to remove temporary file %s", tmp_file
     )
+
+
+def test_create_process_stds_queue_reuses_startup_stderr_reader():
+    """The client keeps the launcher's stderr reader instead of adding a second one."""
+    mock = _make_mock_mapdl()
+    proc = _make_mock_process()
+    proc.stdout = None
+    proc._startup_stderr_queue = Queue()
+    proc._startup_stderr_thread = Mock()
+
+    with patch("ansys.mapdl.core.launcher._create_queue_for_std") as create_queue:
+        create_queue.return_value = (None, None)
+        MapdlGrpc._create_process_stds_queue(mock, proc)
+
+    assert mock._stderr_queue is proc._startup_stderr_queue
+    assert mock._stderr_thread is proc._startup_stderr_thread
+    create_queue.assert_called_once_with(None)
 
 
 class TestCloseProcessPipes:
@@ -849,6 +870,79 @@ class TestConnectivityCallbackDoesNotLeakInstance:
 
         assert dummy._channel_state == "READY"
         assert dummy._connectivity_callback is callback
+
+
+def test_interpreter_exits_when_open_channel_is_collected_at_shutdown():
+    """An instance with an open, subscribed channel must not hang Python exit (#4910).
+
+    ``__del__`` runs during interpreter finalization, when the gRPC
+    ``_poll_connectivity`` daemon thread can no longer run. Closing the
+    channel there waits for that thread forever.
+    """
+    script = textwrap.dedent("""
+        import gc, logging, threading, time
+        import grpc
+        from ansys.mapdl.core.mapdl_grpc import MapdlGrpc
+
+        mapdl = MapdlGrpc.__new__(MapdlGrpc)  # no MAPDL needed
+        mapdl._log = logging.getLogger("test-4910")
+        mapdl._current_call = None
+        mapdl._current_call_lock = threading.Lock()
+        mapdl._channel = grpc.insecure_channel("127.0.0.1:1")
+        mapdl._exited = True
+        mapdl._subscribe_to_channel()
+        time.sleep(1)  # let the poll thread start watching the channel
+        # Pending cyclic garbage: only the GC run during finalization frees it.
+        mapdl._self = mapdl
+        gc.disable()
+        del mapdl
+        """)
+    subprocess.run([sys.executable, "-c", script], timeout=60, check=True)  # nosec B603
+
+
+def test_atexit_hook_closes_every_instance_even_if_one_fails():
+    """One instance failing to close must not leave the others open at exit."""
+    failing = MagicMock(spec=MapdlGrpc)
+    failing._close_grpc_channel.side_effect = RuntimeError("channel already broken")
+    healthy = MagicMock(spec=MapdlGrpc)
+
+    instances = {id(failing): failing, id(healthy): healthy}
+    with patch(
+        "ansys.mapdl.core._mapdl_grpc.connection._SUBSCRIBED_INSTANCES", instances
+    ):
+        _close_grpc_channels_at_exit()
+
+    failing._close_grpc_channel.assert_called_once_with(exiting=True)
+    healthy._close_grpc_channel.assert_called_once_with(exiting=True)
+
+
+def test_unhashable_subclass_is_subscribed_and_closed_at_exit():
+    """A subclass with ``__hash__ = None`` must still register and close at exit."""
+
+    class _UnhashableMapdl(MapdlGrpc):
+        def __eq__(self, other):
+            return self is other
+
+    assert _UnhashableMapdl.__hash__ is None
+
+    mapdl = _UnhashableMapdl.__new__(_UnhashableMapdl)  # no MAPDL needed
+    mapdl._log = MagicMock()
+    channel = Mock()
+    mapdl._channel = channel
+
+    with patch(
+        "ansys.mapdl.core._mapdl_grpc.connection._SUBSCRIBED_INSTANCES",
+        weakref.WeakValueDictionary(),
+    ):
+        mapdl._subscribe_to_channel()
+        channel.subscribe.assert_called_once()
+        callback = channel.subscribe.call_args[0][0]
+
+        _close_grpc_channels_at_exit()
+
+    channel.unsubscribe.assert_called_once_with(callback)
+    channel.close.assert_called_once()
+    assert mapdl._channel is None
 
 
 class TestConnectivityCancelsInFlightCall:

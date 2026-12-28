@@ -2347,7 +2347,7 @@ class PostProcessing:
         array([15488.84357602, 16434.95432337, 15683.2334295 , ...,
                    0.        ,     0.        ,     0.        ])
         """
-        return self.nodal_values("EPEL", "INT")
+        return self.nodal_values("EPTO", "INT")
 
     def plot_nodal_total_strain_intensity(self, show_node_numbering=False, **kwargs):
         """Plot the total nodal strain intensity of the current result.
