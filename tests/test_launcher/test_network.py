@@ -583,6 +583,17 @@ class TestPhase1PortBusyDetection:
             # Verify increment by 1: 50052, 50053, 50054, 50055
             assert ports_checked == [50052, 50053, 50054, 50055]
 
+    def test_find_available_port_never_returns_a_port_twice(self):
+        """Two launches in one process must not get the same free port."""
+        free = lambda port: PortStatus(port=port, available=True, used_by_mapdl=False)
+        with patch(
+            "ansys.mapdl.core.launcher.network.check_port_status", side_effect=free
+        ):
+            first = find_available_port(start_port=60100)
+            second = find_available_port(start_port=60100)
+
+        assert (first, second) == (60100, 60101)
+
 
 # ============================================================================
 # PHASE 2: Port Resolution Tests (New Increment-by-1 Logic)

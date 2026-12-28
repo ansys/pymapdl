@@ -35,7 +35,11 @@ from ansys.mapdl.core import _HAS_ATC, _HAS_TQDM, LOG, launch_mapdl
 from ansys.mapdl.core.constants import LOCALHOST, MAPDL_DEFAULT_PORT
 from ansys.mapdl.core.errors import MapdlDidNotStart, MapdlRuntimeError, VersionError
 from ansys.mapdl.core.launcher.config import resolve_start_instance
-from ansys.mapdl.core.launcher.network import check_port_status
+from ansys.mapdl.core.launcher.network import (
+    check_port_status,
+    release_port,
+    reserve_port,
+)
 from ansys.mapdl.core.misc import (
     check_valid_ip,
     create_temp_dir,
@@ -55,17 +59,22 @@ else:
 
 
 def available_ports(n_ports: int, starting_port: int = MAPDL_DEFAULT_PORT) -> List[int]:
-    """Return a list the first ``n_ports`` ports starting from ``starting_port``."""
+    """Reserve and return the first ``n_ports`` available ports from ``starting_port``.
+
+    ``launch_mapdl`` releases each port once its instance is started.
+    """
 
     LOG.debug(f"Getting {n_ports} available ports starting from {starting_port}.")
     port = starting_port
     ports: List[int] = []
     while port < 65536 and len(ports) < n_ports:
-        if check_port_status(port).available:
+        if check_port_status(port).available and reserve_port(port):
             ports.append(port)
         port += 1
 
     if len(ports) < n_ports:
+        for reserved in ports:
+            release_port(reserved)
         raise MapdlRuntimeError(
             f"There are not {n_ports} available ports between {starting_port} and 65536"
         )
@@ -763,13 +772,25 @@ class MapdlPool:
         """
         return self._mapdl_pool_ctx(self, return_index)
 
-    def next_available(self, return_index: bool = False, as_ctx: bool = False):
+    def next_available(
+        self,
+        return_index: bool = False,
+        as_ctx: bool = False,
+        timeout: Optional[float] = None,
+    ):
         """Wait until an instance of MAPDL is available and return that instance.
 
         Parameters
         ----------
         return_index : bool, optional
             Return the index along with the instance.  Default ``False``.
+
+        as_ctx : bool, optional
+            Return a context manager instead of the instance.  Default ``False``.
+
+        timeout : float, optional
+            Maximum time in seconds to wait for an instance.  If ``None``
+            (default), wait without limit.  Ignored when ``as_ctx=True``.
 
         Returns
         -------
@@ -791,9 +812,12 @@ class MapdlPool:
         if as_ctx:
             return self.next(return_index)
         else:
-            return self._next_available(return_index)
+            return self._next_available(return_index, timeout=timeout)
 
-    def _next_available(self, return_index: bool = False):
+    def _next_available(
+        self, return_index: bool = False, timeout: Optional[float] = None
+    ):
+        deadline = None if timeout is None else time.time() + timeout
         # loop until the next instance is available
         while True:
             for i, instance in enumerate(self._instances):
@@ -807,7 +831,7 @@ class MapdlPool:
                         # double check that this instance is alive:
                         try:
                             instance.inquire("", "JOBNAME")
-                        except:
+                        except MapdlRuntimeError:
                             instance.exit()
                             continue
 
@@ -815,6 +839,20 @@ class MapdlPool:
                             return instance, i
                         else:
                             return instance
+
+            can_restart = self._active and getattr(self, "_pool_monitor_thread", None)
+            if not can_restart and not self._spawning:
+                if all(each is None or each._exited for each in self._instances):
+                    raise MapdlRuntimeError(
+                        "No MAPDL instances available: all instances have exited "
+                        "and the pool does not restart them."
+                    )
+
+            if deadline is not None and time.time() > deadline:
+                raise TimeoutError(
+                    f"No MAPDL instance became available within {timeout} seconds."
+                )
+            time.sleep(0.01)
 
     def __del__(self):
         self.exit()
