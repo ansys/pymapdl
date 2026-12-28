@@ -147,6 +147,7 @@ class _CoreExecutionMixin(_CoreMixinBase):
     """Static responsibility mixin for the MAPDL core facade."""
 
     _blocked_commands: frozenset[str] = frozenset()
+    _command_count: int = 0
     _progress: bool = False
     _progress_call: Optional[bool] = None
 
