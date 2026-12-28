@@ -32,17 +32,18 @@ from unittest.mock import MagicMock, Mock, patch
 import weakref
 
 from ansys.api.mapdl.v0 import mapdl_pb2 as pb_types
-import grpc
 from grpc._channel import _InactiveRpcError
 import pytest
 
 from ansys.mapdl.core import _progress
 from ansys.mapdl.core._mapdl_grpc.connection import _close_grpc_channels_at_exit
+from ansys.mapdl.core._mapdl_grpc.health import IS_ALIVE_CHANNEL_SETTLE_TIMEOUT_S
 from ansys.mapdl.core._progress import CommandMonitor
 from ansys.mapdl.core.errors import MapdlExitedError
 from ansys.mapdl.core.mapdl_core import _MapdlCore
 from ansys.mapdl.core.mapdl_grpc import MapdlGrpc, MapdlRuntimeError
 from conftest import requires
+import grpc
 
 
 def _make_mock_mapdl():
@@ -74,6 +75,112 @@ def _make_mock_process(poll_return=None):
     proc.stderr.closed = False
     proc._stdout_file_handle = None
     return proc
+
+
+class TestIsAlive:
+    """Unit tests for the gRPC liveness check."""
+
+    @staticmethod
+    def _make_liveness_mock(channel_state):
+        mock = _make_mock_mapdl()
+        mock.channel_state = channel_state
+        mock._exited = False
+        mock.busy = False
+        mock._exiting = False
+        mock._stub = MagicMock()
+        return mock
+
+    def test_connecting_channel_that_settles_probes_version(self):
+        """A connecting channel that becomes ready is probed normally."""
+        mock = self._make_liveness_mock("CONNECTING")
+        mock._channel_settles.return_value = True
+        mock._ctrl_raw.return_value = "VERSION"
+
+        assert MapdlGrpc.is_alive.fget(mock) is True
+
+        mock._channel_settles.assert_called_once_with(IS_ALIVE_CHANNEL_SETTLE_TIMEOUT_S)
+        mock._ctrl_raw.assert_called_once_with("VERSION")
+
+    def test_connecting_channel_that_stalls_skips_version_probe(self):
+        """A connecting channel that never becomes ready issues no RPC."""
+        mock = self._make_liveness_mock("CONNECTING")
+        mock._channel_settles.return_value = False
+
+        assert MapdlGrpc.is_alive.fget(mock) is False
+
+        mock._ctrl_raw.assert_not_called()
+
+    def test_ready_channel_does_not_wait_for_settling(self):
+        """A ready channel is probed without waiting on connectivity."""
+        mock = self._make_liveness_mock("READY")
+        mock._ctrl_raw.return_value = "VERSION"
+
+        assert MapdlGrpc.is_alive.fget(mock) is True
+
+        mock._channel_settles.assert_not_called()
+
+    @pytest.mark.parametrize("channel_state", ["TRANSIENT_FAILURE", "SHUTDOWN"])
+    def test_dead_channel_states_skip_version_probe(self, channel_state):
+        """Confirmed dead channel states return false without an RPC."""
+        mock = self._make_liveness_mock(channel_state)
+
+        assert MapdlGrpc.is_alive.fget(mock) is False
+
+        mock._ctrl_raw.assert_not_called()
+
+    def test_exited_probe_failure_is_logged(self):
+        """A failed probe on an exited instance leaves a diagnostic log."""
+        mock = self._make_liveness_mock("READY")
+
+        def fail_after_exit(*args, **kwargs):
+            mock._exited = True
+            raise RuntimeError("probe failed")
+
+        mock._ctrl_raw.side_effect = fail_after_exit
+
+        assert MapdlGrpc.is_alive.fget(mock) is False
+
+        mock._log.debug.assert_called_once()
+        assert "retrieving version failed" in mock._log.debug.call_args.args[0]
+
+    def test_unexpected_probe_failure_is_warned(self):
+        """An unexpected probe failure is visible at the default log level."""
+        mock = self._make_liveness_mock("READY")
+        mock._ctrl_raw.side_effect = RuntimeError("probe failed")
+
+        assert MapdlGrpc.is_alive.fget(mock) is False
+
+        mock._log.warning.assert_called_once()
+        assert "retrieving version failed" in mock._log.warning.call_args.args[0]
+
+
+class TestChannelSettles:
+    """Unit tests for the connectivity-based readiness wait."""
+
+    def test_returns_true_and_cancels_future(self):
+        """A channel reaching ``READY`` reports success and releases its future."""
+        mock = _make_mock_mapdl()
+        future = Mock()
+
+        with patch("grpc.channel_ready_future", return_value=future) as ready_future:
+            assert MapdlGrpc._channel_settles(mock, 5.0) is True
+
+        ready_future.assert_called_once_with(mock._channel)
+        future.result.assert_called_once_with(timeout=5.0)
+        future.cancel.assert_called_once()
+
+    def test_returns_false_and_cancels_future_on_timeout(self):
+        """A stalled channel reports failure and releases its future."""
+        import concurrent.futures
+
+        mock = _make_mock_mapdl()
+        future = Mock()
+        future.result.side_effect = concurrent.futures.TimeoutError()
+
+        with patch("grpc.channel_ready_future", return_value=future):
+            assert MapdlGrpc._channel_settles(mock, 0.01) is False
+
+        future.cancel.assert_called_once()
 
 
 def test_gc_cleanup_releases_local_process_without_server_rpc():

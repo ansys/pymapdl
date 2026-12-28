@@ -330,6 +330,9 @@ jobs:
   docker-compose-test-remote:
     name: "Docker Compose Remote: ${{ matrix.mapdl-version }}"
     runs-on: ubuntu-latest
+    # A teardown hang produces no output and would otherwise occupy a runner
+    # until the six-hour default.
+    timeout-minutes: 45
     if: github.ref != 'refs/heads/main' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     needs: [smoke-tests]
     permissions:
@@ -404,6 +407,8 @@ jobs:
   docker-compose-test-local:
     name: "Docker Compose Local: ${{ matrix.mapdl-version }}"
     runs-on: ubuntu-latest
+    # See the note on 'docker-compose-test-remote'.
+    timeout-minutes: 45
     if: github.ref != 'refs/heads/main' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     needs: [smoke-tests]
     permissions:
