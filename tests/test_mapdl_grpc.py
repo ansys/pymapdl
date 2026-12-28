@@ -23,6 +23,7 @@
 import gc
 import io
 from queue import Queue
+import socket
 import subprocess
 import sys
 import textwrap
@@ -39,9 +40,9 @@ import pytest
 from ansys.mapdl.core import _progress
 from ansys.mapdl.core._mapdl_grpc.connection import _close_grpc_channels_at_exit
 from ansys.mapdl.core._progress import CommandMonitor
-from ansys.mapdl.core.errors import MapdlExitedError
+from ansys.mapdl.core.errors import MapdlConnectionError, MapdlExitedError
 from ansys.mapdl.core.mapdl_core import _MapdlCore
-from ansys.mapdl.core.mapdl_grpc import MapdlGrpc, MapdlRuntimeError
+from ansys.mapdl.core.mapdl_grpc import MapdlGrpc, MapdlRuntimeError, _InactiveRpcError
 from conftest import requires
 
 
@@ -1380,6 +1381,57 @@ class TestEnsureChannel:
 
         mock._ensure_channel.assert_called_once()
         mock._multi_connect.assert_called_once_with(timeout=5)
+
+
+class TestFailedConstruction:
+    """A failed connection must not leave a subscribed channel behind."""
+
+    def test_closes_the_channel_and_reraises(self, monkeypatch):
+        """An open channel left to '__del__' hangs the interpreter at exit."""
+        error = MapdlConnectionError("MAPDL is not reachable")
+
+        def failing_reconnect(self, timeout=None):
+            raise error
+
+        monkeypatch.setattr(MapdlGrpc, "reconnect_to_mapdl", failing_reconnect)
+        channel = MagicMock(spec=grpc.Channel)
+        instances = []
+        real_close = MapdlGrpc._close_grpc_channel
+
+        def recording_close(self, exiting=False):
+            instances.append(self)
+            real_close(self, exiting=exiting)
+
+        monkeypatch.setattr(MapdlGrpc, "_close_grpc_channel", recording_close)
+
+        with pytest.raises(MapdlConnectionError) as excinfo:
+            MapdlGrpc(channel=channel, cleanup_on_exit=False)
+
+        assert excinfo.value is error
+        channel.unsubscribe.assert_called_once()
+        channel.close.assert_called_once()
+        assert instances[0]._channel is None
+
+    def test_python_exits_after_a_failed_connection(self):
+        """Regression: the interpreter used to block forever at shutdown."""
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        child = (
+            "from ansys.mapdl.core.errors import MapdlConnectionError\n"
+            "from ansys.mapdl.core.mapdl_grpc import MapdlGrpc\n"
+            "try:\n"
+            f"    MapdlGrpc(ip='127.0.0.1', port={port}, timeout=2,"
+            " transport_mode='insecure')\n"
+            "except MapdlConnectionError:\n"
+            "    print('failed as expected')\n"
+        )
+
+        result = subprocess.run(
+            [sys.executable, "-c", child], capture_output=True, text=True, timeout=60
+        )  # nosec B603
+
+        assert "failed as expected" in result.stdout, result.stderr
 
 
 # `MapdlGrpc.get_variable` now returns a `LazyArray` backed by a private,
