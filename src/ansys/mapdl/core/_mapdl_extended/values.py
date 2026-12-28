@@ -25,10 +25,10 @@
 
 from typing import Union
 
-import numpy as np
 from numpy.typing import NDArray
 
 from ansys.mapdl.core.mapdl_types import KwargDict, MapdlFloat
+import numpy as np
 
 from . import _ExtendedMixinBase
 

@@ -38,11 +38,11 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 if TYPE_CHECKING:
     from ansys.mapdl.core.mapdl_grpc import MapdlGrpc
 
-import grpc
 import psutil
 
 from ansys.mapdl.core import LOG as logger
 from ansys.mapdl.core._mapdl_core.constants import _PERMITTED_ERRORS
+import grpc
 
 SIGINT_TRACKER: List[bool] = []
 

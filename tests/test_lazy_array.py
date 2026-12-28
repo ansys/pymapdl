@@ -24,12 +24,12 @@
 
 from unittest.mock import MagicMock, call
 
-import numpy as np
 import pytest
 
 from ansys.mapdl.core.lazy_array import LazyArray
 from ansys.mapdl.core.mapdl import MapdlBase
 from ansys.mapdl.core.mapdl_grpc import MapdlGrpc
+import numpy as np
 
 
 @pytest.fixture

@@ -25,15 +25,14 @@
 import time
 from typing import Any, Dict, List, Literal, Optional, get_args
 
-import grpc
-import numpy as np
-
 from ansys.mapdl.core import LOG
 from ansys.mapdl.core.constants import (  # noqa: F401  # pylint: disable=unused-import
     ANSYS_VALUE_TYPE,
     DEFAULT_CHUNKSIZE,
 )
 from ansys.mapdl.core.errors import MapdlConnectionError, MapdlRuntimeError
+import grpc
+import numpy as np
 
 # Chunk size for file streaming.
 DEFAULT_FILE_CHUNK_SIZE: int = 1024 * 1024  # 1MB

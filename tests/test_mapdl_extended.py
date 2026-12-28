@@ -24,12 +24,12 @@
 
 from unittest.mock import MagicMock, Mock
 
-import numpy as np
 import pytest
 
 from ansys.mapdl.core.errors import MapdlRuntimeError
 from ansys.mapdl.core.mapdl_extended import _MapdlCommandExtended, _MapdlExtended
 from conftest import requires
+import numpy as np
 
 
 def _make_mock_mapdl(get_array_return=None):

@@ -27,7 +27,6 @@ import os
 import tempfile
 from typing import Union
 
-import numpy as np
 from numpy.typing import DTypeLike, NDArray
 
 from ansys.mapdl.core import LOG as logger
@@ -35,6 +34,7 @@ from ansys.mapdl.core.errors import MapdlRuntimeError
 from ansys.mapdl.core.lazy_array import LazyArray
 from ansys.mapdl.core.mapdl_types import KwargDict, MapdlFloat
 from ansys.mapdl.core.misc import random_string, supress_logging
+import numpy as np
 
 from . import _ExtendedMixinBase
 

@@ -24,9 +24,8 @@ from functools import wraps
 import re
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
-import numpy as np
-
 from ansys.mapdl.core import _HAS_PANDAS
+import numpy as np
 
 if TYPE_CHECKING:
     import pandas

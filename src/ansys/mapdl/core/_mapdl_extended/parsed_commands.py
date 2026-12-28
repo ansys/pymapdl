@@ -26,11 +26,10 @@
 from functools import wraps
 import re
 
-import numpy as np
-
 from ansys.mapdl.core import parse
 from ansys.mapdl.core.commands import CommandListingOutput, CommandOutput
 from ansys.mapdl.core.mapdl_core import _MapdlCore
+import numpy as np
 
 from . import _ExtendedMixinBase
 
