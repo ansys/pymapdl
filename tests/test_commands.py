@@ -194,6 +194,25 @@ def test_cmd_class_prnsol_short():
         assert isinstance(out_df, pd.DataFrame) and not out_df.empty
 
 
+@pytest.mark.parametrize("level", ["WARNING", "ERROR"])
+def test_cmd_class_output_with_warning_raises_value_error(level):
+    output = (
+        f" *** {level} ***                         CP =       0.297   TIME= 11:17:46\n"
+        " Something went wrong.\n"
+        " Check your model."
+    )
+    out = CommandListingOutput(output, cmd="PRNSOL,U")
+
+    with pytest.raises(
+        ValueError, match=f"Unable to parse because of next {level.title()}"
+    ):
+        out.to_list()
+
+    if has_dependency("pandas"):
+        with pytest.raises(ValueError, match=f"next {level.title()}"):
+            out.to_dataframe()
+
+
 def test_cmd_class_dlist_vm(mapdl, cleared):
     # Run only the first 100 lines of VM223
     DLIST_RESULT = [
