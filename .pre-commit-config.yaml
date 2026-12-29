@@ -3,13 +3,13 @@ fail_fast: True
 repos:
 
 - repo: https://github.com/shellcheck-py/shellcheck-py
-  rev: a6564f5d57444e123433a5c9af733e3975c77229  # frozen: v0.11.0.1-1
+  rev: 8dc88d495a00d8777322d609d3bbeb32fe16bfda  # frozen: v0.12.0.1-1
   hooks:
     - id: shellcheck
       args: [ "-x"]
 
 - repo: https://github.com/pre-commit/mirrors-mypy
-  rev: ad26ebfa797fcb9b8f83275937c1c1d6e126719c  # frozen: v2.4.1
+  rev: 43728187883193f21b390f1d150b9e4c032f167a  # frozen: v2.5.0
   hooks:
     - id: mypy
       args: [ --follow-imports=silent, --config-file=pyproject.toml]

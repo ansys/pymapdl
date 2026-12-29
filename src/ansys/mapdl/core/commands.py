@@ -314,7 +314,7 @@ def check_valid_output(func: Callable[..., Any]) -> Callable[..., Any]:
         if (
             "*** WARNING ***" in output or "*** ERROR ***" in output
         ):  # Error should be caught in mapdl.run.
-            err_type = re.findall(r"*** (.*) ***", output)[0]
+            err_type = re.findall(r"\*\*\* (.*) \*\*\*", output)[0]
             msg = f"Unable to parse because of next {err_type.title()}" + "\n".join(
                 output.splitlines()[-2:]
             )
@@ -662,11 +662,11 @@ class CommandListingOutput(CommandOutput):
 
     @staticmethod
     def _is_empty_line(line: str) -> bool:
-        return bool(line.split())
+        return not line.split()
 
     def _format(self) -> str:
         """Perform some formatting (replacing mainly) in the raw text."""
-        return re.sub(r"[^E](-)", " -", self.__str__())
+        return re.sub(r"(?<=[\d.])-", " -", self.__str__())
 
     def _get_body(self, trail_header: List[str] | None = None) -> list[str]:
         """Get command body text.

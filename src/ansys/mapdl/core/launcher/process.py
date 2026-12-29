@@ -28,6 +28,7 @@ and managing their lifecycle.
 
 import os
 from queue import Empty, Queue
+import re
 import shlex
 import subprocess  # nosec B404
 import threading
@@ -135,6 +136,11 @@ def launch_mapdl_process(config: LaunchConfig, env_vars: Dict[str, str]) -> Proc
     if os.name == "nt" and not config.launch_on_hpc:
         _create_temp_input_file(config.run_location)
 
+    try:
+        previous_err_files = _err_files(config.run_location, config.jobname)
+    except OSError:
+        previous_err_files = {}
+
     # Launch process
     process = _start_subprocess(
         cmd=cmd,
@@ -149,6 +155,8 @@ def launch_mapdl_process(config: LaunchConfig, env_vars: Dict[str, str]) -> Proc
         run_location=config.run_location,
         timeout=config.timeout,
         cmd=cmd,
+        jobname=config.jobname,
+        previous_err_files=previous_err_files,
     )
 
     return ProcessInfo(
@@ -231,6 +239,8 @@ def wait_for_process_ready(
     run_location: str,
     timeout: int,
     cmd: List[str],
+    jobname: str = "file",
+    previous_err_files: Optional[Dict[str, float]] = None,
 ) -> None:
     """Wait for MAPDL process to reach ready state.
 
@@ -250,6 +260,11 @@ def wait_for_process_ready(
         Maximum wait time in seconds
     cmd : List[str]
         Command used to launch process (for error messages)
+    jobname : str, optional
+        MAPDL jobname. Defaults to ``"file"``.
+    previous_err_files : Dict[str, float], optional
+        ``.err`` files present before the launch. They do not confirm
+        startup until MAPDL rewrites them.
 
     Returns
     -------
@@ -282,6 +297,11 @@ def wait_for_process_ready(
     stdout_queue, stdout_monitor_thread = _monitor_stdout(process.stdout)
     process._startup_stdout_thread = stdout_monitor_thread  # type: ignore[attr-defined]
 
+    # Drain stderr too so a full pipe cannot block MAPDL; the client reuses it.
+    stderr_queue, stderr_thread = _create_queue_for_std(process.stderr)
+    process._startup_stderr_queue = stderr_queue  # type: ignore[attr-defined]
+    process._startup_stderr_thread = stderr_thread  # type: ignore[attr-defined]
+
     deadline = time.monotonic() + timeout
 
     def remaining() -> float:
@@ -294,7 +314,7 @@ def wait_for_process_ready(
     _wait_directory_ready(run_location, remaining())
 
     # Check error file created
-    _wait_for_error_file(run_location, remaining())
+    _wait_for_error_file(run_location, remaining(), jobname, previous_err_files)
 
     # Linux: Check gRPC server message
     if os.name == "posix" and not is_wsl() and stdout_queue is not None:
@@ -664,7 +684,49 @@ def _wait_directory_ready(run_location: str, timeout: float) -> None:
     )
 
 
-def _wait_for_error_file(run_location: str, timeout: float) -> None:
+def _err_files(run_location: str, jobname: str) -> Dict[str, float]:
+    """Return the modification time of each MAPDL ``.err`` file of ``jobname``.
+
+    MAPDL writes ``<jobname>.err``, or ``<jobname><rank>.err`` for each
+    distributed process.
+
+    Parameters
+    ----------
+    run_location : str
+        MAPDL working directory.
+    jobname : str
+        MAPDL jobname.
+
+    Returns
+    -------
+    Dict[str, float]
+        File name mapped to its modification time.
+
+    Raises
+    ------
+    OSError
+        If ``run_location`` cannot be listed.
+
+    Examples
+    --------
+    >>> from ansys.mapdl.core.launcher.process import _err_files
+    >>> _err_files("/tmp/mapdl", "file")
+    {'file0.err': 1767000000.0}
+    """
+    pattern = re.compile(rf"{re.escape(jobname)}\d*\.err")
+    return {
+        name: os.path.getmtime(os.path.join(run_location, name))
+        for name in os.listdir(run_location)
+        if pattern.fullmatch(name)
+    }
+
+
+def _wait_for_error_file(
+    run_location: str,
+    timeout: float,
+    jobname: str = "file",
+    previous: Optional[Dict[str, float]] = None,
+) -> None:
     """Wait for MAPDL to create error file (.err) indicating startup.
 
     The creation of the .err file indicates that MAPDL has successfully
@@ -676,6 +738,11 @@ def _wait_for_error_file(run_location: str, timeout: float) -> None:
         MAPDL working directory to monitor
     timeout : float
         Maximum wait time in seconds
+    jobname : str, optional
+        MAPDL jobname. Defaults to ``"file"``.
+    previous : Dict[str, float], optional
+        ``.err`` files present before the launch, as returned by
+        ``_err_files``. They count only once MAPDL rewrites them.
 
     Returns
     -------
@@ -696,19 +763,19 @@ def _wait_for_error_file(run_location: str, timeout: float) -> None:
     Notes
     -----
     - Internal utility function
-    - Checks for any file containing ".err" in name
+    - Checks for ``<jobname>.err`` or ``<jobname><rank>.err``
     - Polls with 0.1 second sleep intervals
     - Handles OSError when directory is inaccessible
     - Logs DEBUG message when file is found
     """
     sleep_time = 0.1
     iterations = int(timeout / sleep_time)
+    previous = previous or {}
 
     for _ in range(iterations):
         try:
-            files = os.listdir(run_location)
-            has_err = any(".err" in filename for filename in files)
-            if has_err:
+            current = _err_files(run_location, jobname)
+            if any(previous.get(name) != mtime for name, mtime in current.items()):
                 LOG.debug("MAPDL error file found - startup confirmed")
                 return
         except OSError as e:
@@ -795,7 +862,9 @@ class QueueWithStorage(Queue):
     This queue is used to read and retain MAPDL process stdout/stderr lines.
     """
 
-    _storage: list = []
+    def __init__(self, maxsize: int = 0) -> None:
+        super().__init__(maxsize)
+        self._storage: list = []
 
     def get(
         self: "QueueWithStorage", block: bool = True, timeout: Optional[float] = None

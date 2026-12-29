@@ -194,6 +194,25 @@ def test_cmd_class_prnsol_short():
         assert isinstance(out_df, pd.DataFrame) and not out_df.empty
 
 
+@pytest.mark.parametrize("level", ["WARNING", "ERROR"])
+def test_cmd_class_output_with_warning_raises_value_error(level):
+    output = (
+        f" *** {level} ***                         CP =       0.297   TIME= 11:17:46\n"
+        " Something went wrong.\n"
+        " Check your model."
+    )
+    out = CommandListingOutput(output, cmd="PRNSOL,U")
+
+    with pytest.raises(
+        ValueError, match=f"Unable to parse because of next {level.title()}"
+    ):
+        out.to_list()
+
+    if has_dependency("pandas"):
+        with pytest.raises(ValueError, match=f"next {level.title()}"):
+            out.to_dataframe()
+
+
 def test_cmd_class_dlist_vm(mapdl, cleared):
     # Run only the first 100 lines of VM223
     DLIST_RESULT = [
@@ -253,6 +272,18 @@ def test_boundary_conditions_listing_output_numeric_formats():
         ["1", "UX", "10", ".5", "0.25"],
         ["2", "TEMP", "001", "1.0"],
     ]
+
+
+def test_listing_output_format_splits_glued_negatives_only():
+    output = CommandListingOutput("1.2e-3 5-3 1.2E-3 1.0-2.0 1.-2.")
+
+    assert output._format() == "1.2e-3 5 -3 1.2E-3 1.0 -2.0 1. -2."
+
+
+def test_listing_output_get_columns_keeps_hyphenated_names():
+    output = CommandListingOutput("\n NODE  X-COORD  Y-COORD\n    1  1.0  -2.0\n")
+
+    assert output.get_columns() == ["NODE", "X-COORD", "Y-COORD"]
 
 
 @pytest.mark.timeout(10)
@@ -318,6 +349,20 @@ def test_string_with_literal():
     assert output.__repr__() == output
     assert output.__repr__() == base_
     assert len(output.split()) == 2
+
+
+@pytest.mark.parametrize(
+    "line,expected", [("", True), ("   ", True), (" NODE UX", False)]
+)
+def test_is_empty_line(line, expected):
+    assert CommandListingOutput._is_empty_line(line) is expected
+
+
+def test_data_group_indexes_end_at_blank_line():
+    obj = CommandListingOutput(
+        "header\n\n NODE UX\n 1 2.0\n 2 3.0\n\n NODE UY\n 1 4.0\n"
+    )
+    assert obj._get_data_group_indexes(obj._get_body()) == [(2, 5), (6, 8)]
 
 
 @requires("pandas")
