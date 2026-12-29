@@ -27,7 +27,6 @@ and managing network connections.
 """
 
 import socket
-import threading
 from typing import Optional
 
 import psutil
@@ -35,59 +34,6 @@ import psutil
 from ansys.mapdl.core import LOG
 
 from .models import PortStatus
-
-# Ports handed out to launches in this process that MAPDL may not have bound yet.
-_reserved_ports: set[int] = set()
-_reserved_ports_lock = threading.Lock()
-
-
-def reserve_port(port: int) -> bool:
-    """Reserve a port for a launch in this process.
-
-    Parameters
-    ----------
-    port : int
-        Port number to reserve.
-
-    Returns
-    -------
-    bool
-        ``True`` if the port was reserved, ``False`` if another launch in
-        this process already holds it.
-
-    Examples
-    --------
-    >>> from ansys.mapdl.core.launcher.network import release_port, reserve_port
-    >>> reserve_port(50052)
-    True
-    >>> reserve_port(50052)
-    False
-    >>> release_port(50052)
-    """
-    with _reserved_ports_lock:
-        if port in _reserved_ports:
-            return False
-        _reserved_ports.add(port)
-        return True
-
-
-def release_port(port: int) -> None:
-    """Release a port reserved with :func:`reserve_port`.
-
-    Releasing a port that is not reserved does nothing.
-
-    Parameters
-    ----------
-    port : int
-        Port number to release.
-
-    Examples
-    --------
-    >>> from ansys.mapdl.core.launcher.network import release_port
-    >>> release_port(50052)
-    """
-    with _reserved_ports_lock:
-        _reserved_ports.discard(port)
 
 
 def check_port_status(port: int, host: str = "127.0.0.1") -> PortStatus:
@@ -163,13 +109,11 @@ def check_port_status(port: int, host: str = "127.0.0.1") -> PortStatus:
 
 
 def find_available_port(start_port: int = 50052, max_attempts: int = 100) -> int:
-    """Find and reserve an available network port starting from a base port.
+    """Find an available network port starting from a base port.
 
     Searches for an available port by incrementing from start_port up to
     max_attempts times. Useful for automatically finding a free port when
-    the default is in use. The returned port is reserved with
-    :func:`reserve_port`, so other launches in this process skip it until
-    :func:`release_port` is called.
+    the default is in use.
 
     Parameters
     ----------
@@ -211,7 +155,7 @@ def find_available_port(start_port: int = 50052, max_attempts: int = 100) -> int
     for offset in range(max_attempts):
         port = start_port + offset
         status = check_port_status(port)
-        if status.available and reserve_port(port):
+        if status.available:
             LOG.debug(f"Found available port: {port}")
             return port
 
