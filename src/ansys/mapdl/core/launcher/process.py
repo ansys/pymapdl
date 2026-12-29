@@ -28,7 +28,6 @@ and managing their lifecycle.
 
 import os
 from queue import Empty, Queue
-import re
 import shlex
 import subprocess  # nosec B404
 import threading
@@ -136,11 +135,6 @@ def launch_mapdl_process(config: LaunchConfig, env_vars: Dict[str, str]) -> Proc
     if os.name == "nt" and not config.launch_on_hpc:
         _create_temp_input_file(config.run_location)
 
-    try:
-        previous_err_files = _err_files(config.run_location, config.jobname)
-    except OSError:
-        previous_err_files = {}
-
     # Launch process
     process = _start_subprocess(
         cmd=cmd,
@@ -155,8 +149,6 @@ def launch_mapdl_process(config: LaunchConfig, env_vars: Dict[str, str]) -> Proc
         run_location=config.run_location,
         timeout=config.timeout,
         cmd=cmd,
-        jobname=config.jobname,
-        previous_err_files=previous_err_files,
     )
 
     return ProcessInfo(
@@ -239,8 +231,6 @@ def wait_for_process_ready(
     run_location: str,
     timeout: int,
     cmd: List[str],
-    jobname: str = "file",
-    previous_err_files: Optional[Dict[str, float]] = None,
 ) -> None:
     """Wait for MAPDL process to reach ready state.
 
@@ -260,11 +250,6 @@ def wait_for_process_ready(
         Maximum wait time in seconds
     cmd : List[str]
         Command used to launch process (for error messages)
-    jobname : str, optional
-        MAPDL jobname. Defaults to ``"file"``.
-    previous_err_files : Dict[str, float], optional
-        ``.err`` files present before the launch. They do not confirm
-        startup until MAPDL rewrites them.
 
     Returns
     -------
@@ -309,7 +294,7 @@ def wait_for_process_ready(
     _wait_directory_ready(run_location, timeout)
 
     # Check error file created
-    _wait_for_error_file(run_location, timeout, jobname, previous_err_files)
+    _wait_for_error_file(run_location, timeout)
 
     # Linux: Check gRPC server message
     if os.name == "posix" and not is_wsl() and stdout_queue is not None:
@@ -679,49 +664,7 @@ def _wait_directory_ready(run_location: str, timeout: int) -> None:
     )
 
 
-def _err_files(run_location: str, jobname: str) -> Dict[str, float]:
-    """Return the modification time of each MAPDL ``.err`` file of ``jobname``.
-
-    MAPDL writes ``<jobname>.err``, or ``<jobname><rank>.err`` for each
-    distributed process.
-
-    Parameters
-    ----------
-    run_location : str
-        MAPDL working directory.
-    jobname : str
-        MAPDL jobname.
-
-    Returns
-    -------
-    Dict[str, float]
-        File name mapped to its modification time.
-
-    Raises
-    ------
-    OSError
-        If ``run_location`` cannot be listed.
-
-    Examples
-    --------
-    >>> from ansys.mapdl.core.launcher.process import _err_files
-    >>> _err_files("/tmp/mapdl", "file")
-    {'file0.err': 1767000000.0}
-    """
-    pattern = re.compile(rf"{re.escape(jobname)}\d*\.err")
-    return {
-        name: os.path.getmtime(os.path.join(run_location, name))
-        for name in os.listdir(run_location)
-        if pattern.fullmatch(name)
-    }
-
-
-def _wait_for_error_file(
-    run_location: str,
-    timeout: int,
-    jobname: str = "file",
-    previous: Optional[Dict[str, float]] = None,
-) -> None:
+def _wait_for_error_file(run_location: str, timeout: int) -> None:
     """Wait for MAPDL to create error file (.err) indicating startup.
 
     The creation of the .err file indicates that MAPDL has successfully
@@ -733,11 +676,6 @@ def _wait_for_error_file(
         MAPDL working directory to monitor
     timeout : int
         Maximum wait time in seconds
-    jobname : str, optional
-        MAPDL jobname. Defaults to ``"file"``.
-    previous : Dict[str, float], optional
-        ``.err`` files present before the launch, as returned by
-        ``_err_files``. They count only once MAPDL rewrites them.
 
     Returns
     -------
@@ -758,19 +696,19 @@ def _wait_for_error_file(
     Notes
     -----
     - Internal utility function
-    - Checks for ``<jobname>.err`` or ``<jobname><rank>.err``
+    - Checks for any file containing ".err" in name
     - Polls with 0.1 second sleep intervals
     - Handles OSError when directory is inaccessible
     - Logs DEBUG message when file is found
     """
     sleep_time = 0.1
     iterations = int(timeout / sleep_time)
-    previous = previous or {}
 
     for _ in range(iterations):
         try:
-            current = _err_files(run_location, jobname)
-            if any(previous.get(name) != mtime for name, mtime in current.items()):
+            files = os.listdir(run_location)
+            has_err = any(".err" in filename for filename in files)
+            if has_err:
                 LOG.debug("MAPDL error file found - startup confirmed")
                 return
         except OSError as e:
