@@ -23,11 +23,13 @@
 """Post-processing module using MAPDL interface"""
 
 from collections.abc import Callable
+from dataclasses import dataclass
 import weakref
+
+import numpy as np
 
 from ansys.mapdl.core.errors import MapdlRuntimeError
 from ansys.mapdl.core.misc import requires_package, supress_logging
-import numpy as np
 
 COMPONENT_STRESS_TYPE = ["X", "Y", "Z", "XY", "YZ", "XZ"]
 PRINCIPAL_TYPE = ["1", "2", "3"]
@@ -508,6 +510,25 @@ def _doc(template: str, **fields: str) -> Callable[[Callable], Callable]:
         return func
 
     return decorator
+
+
+@dataclass(frozen=True)
+class _StrainResult:
+    kind: str
+    item: str
+
+    @property
+    def title(self) -> str:
+        return self.kind.capitalize()
+
+    def doc(self, template: str) -> Callable[[Callable], Callable]:
+        return _doc(template, kind=self.kind, Kind=self.title, item=self.item)
+
+
+_TOTAL = _StrainResult("total", "EPTO")
+_ELASTIC = _StrainResult("elastic", "EPEL")
+_PLASTIC = _StrainResult("plastic", "EPPL")
+_THERMAL = _StrainResult("thermal", "EPTH")
 
 
 class PostProcessing:
@@ -2393,7 +2414,7 @@ class PostProcessing:
         array([   1,    2,    3, ..., 7215, 7216, 7217], dtype=int32)
         """
         component = check_comp(component, COMPONENT_STRESS_TYPE)
-        return self.nodal_values("EPTO", component)
+        return self.nodal_values(_TOTAL.item, component)
 
     def plot_nodal_total_component_strain(
         self, component, show_node_numbering=False, **kwargs
@@ -2447,7 +2468,7 @@ class PostProcessing:
         disp = self.nodal_total_component_strain(component)
         kwargs.setdefault(
             "scalar_bar_args",
-            {"title": f"{component} Total Nodal\nComponent Strain"},
+            {"title": f"{component} {_TOTAL.title} Nodal\nComponent Strain"},
         )
         return self._plot_point_scalars(
             disp, show_node_numbering=show_node_numbering, **kwargs
@@ -2493,7 +2514,7 @@ class PostProcessing:
         if isinstance(component, int):
             component = str(component)
         component = check_comp(component, PRINCIPAL_TYPE)
-        return self.nodal_values("EPTO", component)
+        return self.nodal_values(_TOTAL.item, component)
 
     def plot_nodal_total_principal_strain(
         self, component, show_node_numbering=False, **kwargs
@@ -2553,58 +2574,60 @@ class PostProcessing:
             disp, show_node_numbering=show_node_numbering, **kwargs
         )
 
-    @_doc(_NODAL_STRAIN_INTENSITY_DOC, kind="total", Kind="Total", item="EPTO")
+    @_TOTAL.doc(_NODAL_STRAIN_INTENSITY_DOC)
     def nodal_total_strain_intensity(self) -> np.ndarray:
-        return self.nodal_values("EPTO", "INT")
+        return self.nodal_values(_TOTAL.item, "INT")
 
-    @_doc(_PLOT_NODAL_STRAIN_INTENSITY_DOC, kind="total")
+    @_TOTAL.doc(_PLOT_NODAL_STRAIN_INTENSITY_DOC)
     def plot_nodal_total_strain_intensity(self, show_node_numbering=False, **kwargs):
         scalars = self.nodal_total_strain_intensity()
-        kwargs.setdefault("scalar_bar_args", {"title": "Total Nodal\nStrain Intensity"})
+        kwargs.setdefault(
+            "scalar_bar_args", {"title": f"{_TOTAL.title} Nodal\nStrain Intensity"}
+        )
         return self._plot_point_scalars(
             scalars, show_node_numbering=show_node_numbering, **kwargs
         )
 
-    @_doc(_NODAL_EQV_STRAIN_DOC, kind="total", Kind="Total", item="EPTO")
+    @_TOTAL.doc(_NODAL_EQV_STRAIN_DOC)
     def nodal_total_eqv_strain(self) -> np.ndarray:
-        return self.nodal_values("EPTO", "EQV")
+        return self.nodal_values(_TOTAL.item, "EQV")
 
-    @_doc(_PLOT_NODAL_EQV_STRAIN_DOC, kind="total")
+    @_TOTAL.doc(_PLOT_NODAL_EQV_STRAIN_DOC)
     def plot_nodal_total_eqv_strain(self, show_node_numbering=False, **kwargs):
         scalars = self.nodal_total_eqv_strain()
         kwargs.setdefault(
-            "scalar_bar_args", {"title": "Total Nodal\nEquivalent Strain"}
+            "scalar_bar_args", {"title": f"{_TOTAL.title} Nodal\nEquivalent Strain"}
         )
         return self._plot_point_scalars(
             scalars, show_node_numbering=show_node_numbering, **kwargs
         )
 
-    @_doc(_NODAL_COMPONENT_STRAIN_DOC, kind="elastic", Kind="Elastic", item="EPEL")
+    @_ELASTIC.doc(_NODAL_COMPONENT_STRAIN_DOC)
     def nodal_elastic_component_strain(self, component) -> np.ndarray:
         component = check_comp(component, COMPONENT_STRESS_TYPE)
-        return self.nodal_values("EPEL", component)
+        return self.nodal_values(_ELASTIC.item, component)
 
-    @_doc(_PLOT_NODAL_COMPONENT_STRAIN_DOC, kind="elastic")
+    @_ELASTIC.doc(_PLOT_NODAL_COMPONENT_STRAIN_DOC)
     def plot_nodal_elastic_component_strain(
         self, component, show_node_numbering=False, **kwargs
     ):
         disp = self.nodal_elastic_component_strain(component)
         kwargs.setdefault(
             "scalar_bar_args",
-            {"title": "%s Elastic Nodal\nComponent Strain" % component},
+            {"title": f"{component!s} {_ELASTIC.title} Nodal\nComponent Strain"},
         )
         return self._plot_point_scalars(
             disp, show_node_numbering=show_node_numbering, **kwargs
         )
 
-    @_doc(_NODAL_PRINCIPAL_STRAIN_DOC, kind="elastic", Kind="Elastic", item="EPEL")
+    @_ELASTIC.doc(_NODAL_PRINCIPAL_STRAIN_DOC)
     def nodal_elastic_principal_strain(self, component) -> np.ndarray:
         if isinstance(component, int):
             component = str(component)
         component = check_comp(component, PRINCIPAL_TYPE)
-        return self.nodal_values("EPEL", component)
+        return self.nodal_values(_ELASTIC.item, component)
 
-    @_doc(_PLOT_NODAL_PRINCIPAL_STRAIN_DOC, kind="elastic")
+    @_ELASTIC.doc(_PLOT_NODAL_PRINCIPAL_STRAIN_DOC)
     def plot_nodal_elastic_principal_strain(
         self, component, show_node_numbering=False, **kwargs
     ):
@@ -2617,60 +2640,60 @@ class PostProcessing:
             disp, show_node_numbering=show_node_numbering, **kwargs
         )
 
-    @_doc(_NODAL_STRAIN_INTENSITY_DOC, kind="elastic", Kind="Elastic", item="EPEL")
+    @_ELASTIC.doc(_NODAL_STRAIN_INTENSITY_DOC)
     def nodal_elastic_strain_intensity(self) -> np.ndarray:
-        return self.nodal_values("EPEL", "INT")
+        return self.nodal_values(_ELASTIC.item, "INT")
 
-    @_doc(_PLOT_NODAL_STRAIN_INTENSITY_DOC, kind="elastic")
+    @_ELASTIC.doc(_PLOT_NODAL_STRAIN_INTENSITY_DOC)
     def plot_nodal_elastic_strain_intensity(self, show_node_numbering=False, **kwargs):
         scalars = self.nodal_elastic_strain_intensity()
         kwargs.setdefault(
-            "scalar_bar_args", {"title": "Elastic Nodal\nStrain Intensity"}
+            "scalar_bar_args", {"title": f"{_ELASTIC.title} Nodal\nStrain Intensity"}
         )
         return self._plot_point_scalars(
             scalars, show_node_numbering=show_node_numbering, **kwargs
         )
 
-    @_doc(_NODAL_EQV_STRAIN_DOC, kind="elastic", Kind="Elastic", item="EPEL")
+    @_ELASTIC.doc(_NODAL_EQV_STRAIN_DOC)
     def nodal_elastic_eqv_strain(self) -> np.ndarray:
-        return self.nodal_values("EPEL", "EQV")
+        return self.nodal_values(_ELASTIC.item, "EQV")
 
-    @_doc(_PLOT_NODAL_EQV_STRAIN_DOC, kind="elastic")
+    @_ELASTIC.doc(_PLOT_NODAL_EQV_STRAIN_DOC)
     def plot_nodal_elastic_eqv_strain(self, show_node_numbering=False, **kwargs):
         scalars = self.nodal_elastic_eqv_strain()
         kwargs.setdefault(
-            "scalar_bar_args", {"title": "Elastic Nodal\nEquivalent Strain"}
+            "scalar_bar_args", {"title": f"{_ELASTIC.title} Nodal\nEquivalent Strain"}
         )
         return self._plot_point_scalars(
             scalars, show_node_numbering=show_node_numbering, **kwargs
         )
 
-    @_doc(_NODAL_COMPONENT_STRAIN_DOC, kind="plastic", Kind="Plastic", item="EPPL")
+    @_PLASTIC.doc(_NODAL_COMPONENT_STRAIN_DOC)
     def nodal_plastic_component_strain(self, component) -> np.ndarray:
         component = check_comp(component, COMPONENT_STRESS_TYPE)
-        return self.nodal_values("EPPL", component)
+        return self.nodal_values(_PLASTIC.item, component)
 
-    @_doc(_PLOT_NODAL_COMPONENT_STRAIN_DOC, kind="plastic")
+    @_PLASTIC.doc(_PLOT_NODAL_COMPONENT_STRAIN_DOC)
     def plot_nodal_plastic_component_strain(
         self, component, show_node_numbering=False, **kwargs
     ):
         disp = self.nodal_plastic_component_strain(component)
         kwargs.setdefault(
             "scalar_bar_args",
-            {"title": "%s Plastic Nodal\nComponent Strain" % component},
+            {"title": f"{component!s} {_PLASTIC.title} Nodal\nComponent Strain"},
         )
         return self._plot_point_scalars(
             disp, show_node_numbering=show_node_numbering, **kwargs
         )
 
-    @_doc(_NODAL_PRINCIPAL_STRAIN_DOC, kind="plastic", Kind="Plastic", item="EPPL")
+    @_PLASTIC.doc(_NODAL_PRINCIPAL_STRAIN_DOC)
     def nodal_plastic_principal_strain(self, component) -> np.ndarray:
         if isinstance(component, int):
             component = str(component)
         component = check_comp(component, PRINCIPAL_TYPE)
-        return self.nodal_values("EPPL", component)
+        return self.nodal_values(_PLASTIC.item, component)
 
-    @_doc(_PLOT_NODAL_PRINCIPAL_STRAIN_DOC, kind="plastic")
+    @_PLASTIC.doc(_PLOT_NODAL_PRINCIPAL_STRAIN_DOC)
     def plot_nodal_plastic_principal_strain(
         self, component, show_node_numbering=False, **kwargs
     ):
@@ -2683,29 +2706,29 @@ class PostProcessing:
             disp, show_node_numbering=show_node_numbering, **kwargs
         )
 
-    @_doc(_NODAL_STRAIN_INTENSITY_DOC, kind="plastic", Kind="Plastic", item="EPPL")
+    @_PLASTIC.doc(_NODAL_STRAIN_INTENSITY_DOC)
     def nodal_plastic_strain_intensity(self) -> np.ndarray:
-        return self.nodal_values("EPPL", "INT")
+        return self.nodal_values(_PLASTIC.item, "INT")
 
-    @_doc(_PLOT_NODAL_STRAIN_INTENSITY_DOC, kind="plastic")
+    @_PLASTIC.doc(_PLOT_NODAL_STRAIN_INTENSITY_DOC)
     def plot_nodal_plastic_strain_intensity(self, show_node_numbering=False, **kwargs):
         scalars = self.nodal_plastic_strain_intensity()
         kwargs.setdefault(
-            "scalar_bar_args", {"title": "Plastic Nodal\nStrain Intensity"}
+            "scalar_bar_args", {"title": f"{_PLASTIC.title} Nodal\nStrain Intensity"}
         )
         return self._plot_point_scalars(
             scalars, show_node_numbering=show_node_numbering, **kwargs
         )
 
-    @_doc(_NODAL_EQV_STRAIN_DOC, kind="plastic", Kind="Plastic", item="EPPL")
+    @_PLASTIC.doc(_NODAL_EQV_STRAIN_DOC)
     def nodal_plastic_eqv_strain(self) -> np.ndarray:
-        return self.nodal_values("EPPL", "EQV")
+        return self.nodal_values(_PLASTIC.item, "EQV")
 
-    @_doc(_PLOT_NODAL_EQV_STRAIN_DOC, kind="plastic")
+    @_PLASTIC.doc(_PLOT_NODAL_EQV_STRAIN_DOC)
     def plot_nodal_plastic_eqv_strain(self, show_node_numbering=False, **kwargs):
         scalars = self.nodal_plastic_eqv_strain()
         kwargs.setdefault(
-            "scalar_bar_args", {"title": "Plastic Nodal\nEquivalent Strain"}
+            "scalar_bar_args", {"title": f"{_PLASTIC.title} Nodal\nEquivalent Strain"}
         )
         return self._plot_point_scalars(
             scalars, show_node_numbering=show_node_numbering, **kwargs
@@ -2747,16 +2770,16 @@ class PostProcessing:
         array([   1,    2,    3, ..., 7215, 7216, 7217], dtype=int32)
         """
         component = check_comp(component, COMPONENT_STRESS_TYPE)
-        return self.nodal_values("EPTH", component)
+        return self.nodal_values(_THERMAL.item, component)
 
-    @_doc(_PLOT_NODAL_COMPONENT_STRAIN_DOC, kind="thermal")
+    @_THERMAL.doc(_PLOT_NODAL_COMPONENT_STRAIN_DOC)
     def plot_nodal_thermal_component_strain(
         self, component, show_node_numbering=False, **kwargs
     ):
         disp = self.nodal_thermal_component_strain(component)
         kwargs.setdefault(
             "scalar_bar_args",
-            {"title": f"{component} Thermal Nodal\nComponent Strain"},
+            {"title": f"{component} {_THERMAL.title} Nodal\nComponent Strain"},
         )
         return self._plot_point_scalars(
             disp, show_node_numbering=show_node_numbering, **kwargs
@@ -2800,9 +2823,9 @@ class PostProcessing:
         if isinstance(component, int):
             component = str(component)
         component = check_comp(component, PRINCIPAL_TYPE)
-        return self.nodal_values("EPTH", component)
+        return self.nodal_values(_THERMAL.item, component)
 
-    @_doc(_PLOT_NODAL_PRINCIPAL_STRAIN_DOC, kind="thermal")
+    @_THERMAL.doc(_PLOT_NODAL_PRINCIPAL_STRAIN_DOC)
     def plot_nodal_thermal_principal_strain(
         self, component, show_node_numbering=False, **kwargs
     ):
@@ -2815,29 +2838,29 @@ class PostProcessing:
             disp, show_node_numbering=show_node_numbering, **kwargs
         )
 
-    @_doc(_NODAL_STRAIN_INTENSITY_DOC, kind="thermal", Kind="Thermal", item="EPTH")
+    @_THERMAL.doc(_NODAL_STRAIN_INTENSITY_DOC)
     def nodal_thermal_strain_intensity(self) -> np.ndarray:
-        return self.nodal_values("EPTH", "INT")
+        return self.nodal_values(_THERMAL.item, "INT")
 
-    @_doc(_PLOT_NODAL_STRAIN_INTENSITY_DOC, kind="thermal")
+    @_THERMAL.doc(_PLOT_NODAL_STRAIN_INTENSITY_DOC)
     def plot_nodal_thermal_strain_intensity(self, show_node_numbering=False, **kwargs):
         scalars = self.nodal_thermal_strain_intensity()
         kwargs.setdefault(
-            "scalar_bar_args", {"title": "Thermal Nodal\nStrain Intensity"}
+            "scalar_bar_args", {"title": f"{_THERMAL.title} Nodal\nStrain Intensity"}
         )
         return self._plot_point_scalars(
             scalars, show_node_numbering=show_node_numbering, **kwargs
         )
 
-    @_doc(_NODAL_EQV_STRAIN_DOC, kind="thermal", Kind="Thermal", item="EPTH")
+    @_THERMAL.doc(_NODAL_EQV_STRAIN_DOC)
     def nodal_thermal_eqv_strain(self) -> np.ndarray:
-        return self.nodal_values("EPTH", "EQV")
+        return self.nodal_values(_THERMAL.item, "EQV")
 
-    @_doc(_PLOT_NODAL_EQV_STRAIN_DOC, kind="thermal")
+    @_THERMAL.doc(_PLOT_NODAL_EQV_STRAIN_DOC)
     def plot_nodal_thermal_eqv_strain(self, show_node_numbering=False, **kwargs):
         scalars = self.nodal_thermal_eqv_strain()
         kwargs.setdefault(
-            "scalar_bar_args", {"title": "Thermal Nodal\nEquivalent Strain"}
+            "scalar_bar_args", {"title": f"{_THERMAL.title} Nodal\nEquivalent Strain"}
         )
         return self._plot_point_scalars(
             scalars, show_node_numbering=show_node_numbering, **kwargs
