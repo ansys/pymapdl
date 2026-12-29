@@ -302,18 +302,23 @@ def wait_for_process_ready(
     process._startup_stderr_queue = stderr_queue  # type: ignore[attr-defined]
     process._startup_stderr_thread = stderr_thread  # type: ignore[attr-defined]
 
+    deadline = time.monotonic() + timeout
+
+    def remaining() -> float:
+        return max(0.0, deadline - time.monotonic())
+
     # Check process alive
     check_process_is_alive(process, run_location)
 
     # Wait for the directory to be ready (handles potential delays in file system availability)
-    _wait_directory_ready(run_location, timeout)
+    _wait_directory_ready(run_location, remaining())
 
     # Check error file created
-    _wait_for_error_file(run_location, timeout, jobname, previous_err_files)
+    _wait_for_error_file(run_location, remaining(), jobname, previous_err_files)
 
     # Linux: Check gRPC server message
     if os.name == "posix" and not is_wsl() and stdout_queue is not None:
-        _check_grpc_server_ready(stdout_queue, timeout)
+        _check_grpc_server_ready(stdout_queue, remaining())
 
     LOG.info("MAPDL successfully started")
 
@@ -627,7 +632,7 @@ def _monitor_stdout(
     return queue, thread
 
 
-def _wait_directory_ready(run_location: str, timeout: int) -> None:
+def _wait_directory_ready(run_location: str, timeout: float) -> None:
     """Wait for run_location directory to be ready and accessible.
 
     Handles delays in file system availability, particularly important for
@@ -638,7 +643,7 @@ def _wait_directory_ready(run_location: str, timeout: int) -> None:
     ----------
     run_location : str
         Directory path to check
-    timeout : int
+    timeout : float
         Maximum wait time in seconds
 
     Returns
@@ -718,7 +723,7 @@ def _err_files(run_location: str, jobname: str) -> Dict[str, float]:
 
 def _wait_for_error_file(
     run_location: str,
-    timeout: int,
+    timeout: float,
     jobname: str = "file",
     previous: Optional[Dict[str, float]] = None,
 ) -> None:
@@ -731,7 +736,7 @@ def _wait_for_error_file(
     ----------
     run_location : str
         MAPDL working directory to monitor
-    timeout : int
+    timeout : float
         Maximum wait time in seconds
     jobname : str, optional
         MAPDL jobname. Defaults to ``"file"``.
@@ -784,7 +789,7 @@ def _wait_for_error_file(
     )
 
 
-def _check_grpc_server_ready(stdout_queue: Queue, timeout: int) -> None:
+def _check_grpc_server_ready(stdout_queue: Queue, timeout: float) -> None:
     """Check for gRPC server ready message in subprocess stdout.
 
     Reads lines from stdout queue and searches for message indicating
@@ -795,7 +800,7 @@ def _check_grpc_server_ready(stdout_queue: Queue, timeout: int) -> None:
     ----------
     stdout_queue : Queue
         Queue receiving stdout lines from subprocess
-    timeout : int
+    timeout : float
         Maximum wait time in seconds
 
     Returns
