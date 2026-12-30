@@ -150,14 +150,20 @@ def launch_mapdl_process(config: LaunchConfig, env_vars: Dict[str, str]) -> Proc
     )
 
     # Wait for ready
-    wait_for_process_ready(
-        process=process,
-        run_location=config.run_location,
-        timeout=config.timeout,
-        cmd=cmd,
-        jobname=config.jobname,
-        previous_err_files=previous_err_files,
-    )
+    try:
+        wait_for_process_ready(
+            process=process,
+            run_location=config.run_location,
+            timeout=config.timeout,
+            cmd=cmd,
+            jobname=config.jobname,
+            previous_err_files=previous_err_files,
+        )
+    except BaseException:
+        # Nobody else holds this handle, so a failed start would leave MAPDL
+        # running and its pipe reader threads blocked forever.
+        process.kill()
+        raise
 
     return ProcessInfo(
         process=process,
@@ -615,6 +621,8 @@ def _monitor_stdout(
         """Background reader thread."""
         try:
             for line in iter(stdout.readline, b""):  # type: ignore
+                if not isinstance(line, bytes):  # fake stream such as a Mock
+                    break
                 queue.put(line)
             stdout.close()  # type: ignore
         except (ValueError, AttributeError):
@@ -913,6 +921,8 @@ def _create_queue_for_std(
     def enqueue_output(out: IO[bytes], queue: QueueWithStorage) -> None:
         try:
             for line in iter(out.readline, b""):
+                if not isinstance(line, bytes):  # fake stream such as a Mock
+                    break
                 queue.put(line)
             out.close()
         except ValueError:
