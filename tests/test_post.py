@@ -829,7 +829,7 @@ class Test_static_solve(TestClass):
 
     @staticmethod
     @requires("ansys-tools-visualization_interface")
-    def test_plot_element_values(mapdl, resume, verify_image_cache):
+    def test_plot_element_values(mapdl, solid_plot, verify_image_cache):
         verify_image_cache.high_variance_test = 600
         mapdl.post1(mute=True)
         mapdl.set(1, 1, mute=True)
