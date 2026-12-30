@@ -228,6 +228,13 @@ class Test_static_solve(TestClass):
         mapdl.allsel()
         mapdl.set("last")
 
+    @pytest.fixture
+    def solid_plot(self, mapdl, resume):
+        # SURF154 applies the load on faces already drawn by SOLID186.
+        mapdl.esel("S", "TYPE", "", 1)
+        yield
+        mapdl.allsel()
+
     @staticmethod
     @pytest.mark.parametrize("comp", ["X", "Y", "z"])  # lowercase intentional
     def test_disp(mapdl, resume, comp):
@@ -273,7 +280,7 @@ class Test_static_solve(TestClass):
     @pytest.mark.parametrize(
         "comp", ["X", "Y", "z", "norm", "all"]
     )  # lowercase intentional
-    def test_disp_plot(mapdl, resume, comp):
+    def test_disp_plot(mapdl, solid_plot, comp):
         if comp == "all":
             context = pytest.raises(
                 ValueError, match='"ALL" not allowed in this context'
@@ -634,7 +641,7 @@ class Test_static_solve(TestClass):
 
     @staticmethod
     @requires("ansys-tools-visualization_interface")
-    def test_plot_nodal_total_eqv_strain(mapdl, resume):
+    def test_plot_nodal_total_eqv_strain(mapdl, solid_plot):
         assert (
             mapdl.post_processing.plot_nodal_total_eqv_strain(smooth_shading=True)
             is None
@@ -782,7 +789,7 @@ class Test_static_solve(TestClass):
     @staticmethod
     @pytest.mark.parametrize("comp", ["X", "Y", "Z", "NORM", "all"])
     @requires("ansys-tools-visualization_interface")
-    def test_elem_disp_plot(mapdl, resume, comp):
+    def test_elem_disp_plot(mapdl, solid_plot, comp):
         mapdl.post1(mute=True)
         mapdl.set(1, 1, mute=True)
 
@@ -815,7 +822,7 @@ class Test_static_solve(TestClass):
     @staticmethod
     @pytest.mark.parametrize("comp", ["X", "1", "INT", "EQV"])
     @requires("ansys-tools-visualization_interface")
-    def test_plot_element_stress(mapdl, resume, comp):
+    def test_plot_element_stress(mapdl, solid_plot, comp):
         mapdl.post1(mute=True)
         mapdl.set(1, 1, mute=True)
         assert mapdl.post_processing.plot_element_stress(comp) is None
