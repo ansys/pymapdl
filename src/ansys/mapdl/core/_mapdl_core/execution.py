@@ -649,6 +649,10 @@ class _CoreExecutionMixin(_CoreMixinBase):
 
         self._after_run(command)
 
+        # /FILNAME can close the display. /REPLOT could replay an older command.
+        if short_cmd == "/FIL" and self._file_type_for_plots == "PNG":
+            self._run("/SHOW,PNG", mute=True)
+
         if mute:
             return
 

@@ -630,7 +630,7 @@ class _CorePlottingMixin(_CoreMixinBase):
         """
         text = output
         found = self.is_png_found(text)
-        if not found:
+        if not found and self.file_type_for_plots != "PNG":
             text = self._replot_as_png()
             found = self.is_png_found(text)
         if not found:
