@@ -825,7 +825,7 @@ class TestLaunchMapdlProcess:
         old = tmp_path / leftover
         old.write_text("previous run")
         os.utime(old, (time.time() - 3600, time.time() - 3600))
-        mock_process = Mock(pid=1, stdout=None)
+        mock_process = Mock(pid=1, stdout=None, stderr=None)
         mock_process.poll.return_value = None
         config = create_launch_config(
             run_location=str(tmp_path), jobname="file", timeout=1
@@ -842,7 +842,7 @@ class TestLaunchMapdlProcess:
         old = tmp_path / "file0.err"
         old.write_text("previous run")
         os.utime(old, (time.time() - 3600, time.time() - 3600))
-        mock_process = Mock(pid=1, stdout=None)
+        mock_process = Mock(pid=1, stdout=None, stderr=None)
         mock_process.poll.return_value = None
 
         def start(**kwargs):
