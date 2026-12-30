@@ -26,13 +26,13 @@ import logging
 import os
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import pytest
 
 from ansys.mapdl.core.errors import MapdlRuntimeError
 from ansys.mapdl.core.mapdl_extended import _MapdlExtended
 from ansys.mapdl.core.mapdl_grpc import MapdlGrpc
 from conftest import requires
-import numpy as np
 
 
 class ScriptedMapdl(_MapdlExtended):
@@ -51,6 +51,8 @@ class ScriptedMapdl(_MapdlExtended):
         self._stored_commands = []
         self._ignore_errors = False
         self._file_type_for_plots = "PNG"
+        self._jobname = "file"
+        self.display_open = True
         self._show_matplotlib_figures = False
         self.workdir = workdir
         self.sent = []
@@ -62,16 +64,20 @@ class ScriptedMapdl(_MapdlExtended):
     def directory(self):
         return self.workdir
 
-    @property
+    @_MapdlExtended.jobname.getter
     def jobname(self):
-        return "file"
+        return self._jobname
 
     def _run(self, command, verbose=False, mute=False):
         self.sent.append(command)
         verb = command.split(",")[0].strip().upper()
-        plots = verb in self.plot_verbs and not self.blank_plots
+        if verb == "/FILNAME":
+            self.display_open = False
+        elif verb == "/SHOW":
+            self.display_open = True
+        plots = self.display_open and verb in self.plot_verbs and not self.blank_plots
         if plots and self._file_type_for_plots == "PNG":
-            name = f"file{self.plot_index:03d}.png"
+            name = f"{self.jobname}{self.plot_index:03d}.png"
             (self.workdir / name).write_bytes(f"{verb} frame".encode())
             self.plot_index += 1
             return f" PRODUCE {verb} PLOT\n POST1 DISPLAY WRITTEN TO FILE {name}"
@@ -171,6 +177,17 @@ def test_plot_command_without_a_frame_warns_instead_of_returning_a_stale_png(
         assert fake.run("EPLOT", savefig=str(tmp_path / "out.png")) is None
 
     assert not (tmp_path / "out.png").exists()
+    assert fake.replots == []
+
+
+def test_plot_command_writes_current_frame_after_jobname_change(fake, tmp_path):
+    (tmp_path / "file000.png").write_bytes(b"stale frame")
+    fake.jobname = "newjob"
+    out = tmp_path / "out.png"
+
+    assert fake.run("EPLOT", savefig=str(out)) == str(out)
+
+    assert out.read_bytes() == b"EPLOT frame"
     assert fake.replots == []
 
 
