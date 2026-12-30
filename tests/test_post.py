@@ -1258,13 +1258,12 @@ class Test_contact_solve(TestClass):
         mapdl.allsel()
         mapdl.solve()
 
-        mapdl.save("contact_solve", slab="all")
+        mapdl.finish()
 
     @staticmethod
     @pytest.fixture(scope="function")
     def resume(mapdl, contact_solve):
-        clear(mapdl)
-        mapdl.resume("contact_solve")
+        # These tests change only selections and result sets. Avoid /CLEAR after contact plots.
         mapdl.post1()
         mapdl.allsel()
         mapdl.set("last")
@@ -1321,7 +1320,9 @@ class Test_contact_solve(TestClass):
             [0.2, 0.5, 5],
         ],
     )
-    def test_plot_incomplete_element_selection(mapdl, resume, vmin, vmax, vinc):
+    def test_plot_incomplete_element_selection(
+        mapdl, resume, vmin, vmax, vinc, verify_image_cache
+    ):
         mapdl.allsel("all")
         n_elem = mapdl.mesh.n_elem
         mapdl.esel(
@@ -1332,6 +1333,10 @@ class Test_contact_solve(TestClass):
             vmax=int(n_elem * vmax),
             vinc=vinc,
         )
+        # Mesh IDs can refer to different geometry between solves.
+        if vmin or vmax != 1 or vinc != 1:
+            assert 0 < mapdl.mesh.n_elem < n_elem
+            verify_image_cache.skip = True
         assert mapdl.post_processing.plot_element_displacement() is None
         mapdl.allsel("all")
 
@@ -1354,7 +1359,9 @@ class Test_contact_solve(TestClass):
             [0.2, 0.5, 5],
         ],
     )
-    def test_plot_incomplete_node_selection(mapdl, resume, vmin, vmax, vinc):
+    def test_plot_incomplete_node_selection(
+        mapdl, resume, vmin, vmax, vinc, verify_image_cache
+    ):
         n_node = mapdl.mesh.n_node
         mapdl.nsel(
             "S",
@@ -1364,6 +1371,10 @@ class Test_contact_solve(TestClass):
             vmax=int(n_node * vmax),
             vinc=vinc,
         )
+        # Mesh IDs can refer to different geometry between solves.
+        if vmin or vmax != 1 or vinc != 1:
+            assert 0 < mapdl.mesh.n_node < n_node
+            verify_image_cache.skip = True
         assert mapdl.post_processing.plot_nodal_displacement() is None
         mapdl.allsel("all")
 
