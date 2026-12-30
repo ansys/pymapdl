@@ -452,9 +452,13 @@ def test_parsav_parres(mapdl, cleared, tmpdir):
 @requires("grpc")
 def test_no_results(mapdl, cleared, tmpdir):
     pth = str(tmpdir.mkdir("tmpdir"))
-    mapdl.jobname = random_string()
-    with pytest.raises(FileNotFoundError):
-        mapdl.download_result(pth)
+    previous_jobname = mapdl.jobname
+    try:
+        mapdl.jobname = random_string()
+        with pytest.raises(FileNotFoundError):
+            mapdl.download_result(pth)
+    finally:
+        mapdl.jobname = previous_jobname
 
 
 def test_empty(mapdl):
