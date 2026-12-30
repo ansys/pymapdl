@@ -453,6 +453,19 @@ def test_queue_with_storage_keeps_storage_per_instance():
     assert second.storage_text == ""
 
 
+@pytest.mark.parametrize(
+    "reader", [process._monitor_stdout, process._create_queue_for_std]
+)
+def test_reader_stops_on_stream_that_never_ends(reader):
+    """A fake stream whose ``readline`` never returns bytes must not spin forever."""
+    queue, thread = reader(Mock())
+
+    thread.join(timeout=2)
+
+    assert not thread.is_alive()
+    assert queue.empty()
+
+
 # ============================================================================
 # Wait Directory Ready Tests
 # ============================================================================
@@ -855,6 +868,32 @@ class TestLaunchMapdlProcess:
 
         with patch.object(process, "_start_subprocess", side_effect=start):
             assert process.launch_mapdl_process(config, {}).pid == 1
+
+    def test_launch_mapdl_process_kills_process_when_startup_fails(self, tmp_path):
+        """MAPDL must not keep running after the launcher gives up on it."""
+        started = []
+
+        def start(**kwargs):
+            proc = subprocess.Popen(  # nosec B603
+                [sys.executable, "-c", "import time; time.sleep(60)"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            started.append(proc)
+            return proc
+
+        config = create_launch_config(run_location=str(tmp_path), timeout=1)
+
+        with (
+            patch.object(process, "_start_subprocess", side_effect=start),
+            pytest.raises(MapdlDidNotStart),
+        ):
+            process.launch_mapdl_process(config, {})
+
+        try:
+            assert started[0].wait(timeout=5) is not None
+        finally:
+            started[0].kill()
 
 
 # ============================================================================
