@@ -272,6 +272,7 @@ class TestMapdlPool:
         _ = pool.map(lambda mapdl: mapdl.prep7())
         assert len(pool) == pool_sz
 
+    @pytest.mark.flaky(reruns=1)
     def test_map_timeout(self, fake_pool):
         # Uses a pool of fake (non-MAPDL) instances: since func() runs
         # instantly against the fake, the only wall-clock time spent is
@@ -712,6 +713,52 @@ class TestMapdlPool:
         ]
         assert [each["ip"] for each in pool_._threads] == ips
         assert [each["port"] for each in pool_._threads] == ports
+
+    @patch("ansys.mapdl.core.pool.MapdlPool._spawn_mapdl", patch_spawn_mapdl)
+    @patch("socket.gethostbyname", lambda *args, **kwargs: args[0])
+    @pytest.mark.parametrize(
+        "ip,expected", [("127.0.0.5", "127.0.0.5"), (None, "123.45.67.1")]
+    )
+    def test_ip_argument_beats_env_var(self, monkeypatch, ip, expected):
+        monkeypatch.setenv("PYMAPDL_IP", "123.45.67.1")
+        monkeypatch.delenv("PYMAPDL_START_INSTANCE", raising=False)
+
+        pool_ = MapdlPool(
+            1,
+            ip=ip,
+            port=[50052],
+            start_instance=False,
+            wait=False,
+            restart_failed=False,
+        )
+
+        assert [each["ip"] for each in pool_._threads] == [expected]
+
+    @patch("ansys.mapdl.core.pool.MapdlPool._spawn_mapdl", patch_spawn_mapdl)
+    @patch(
+        "ansys.mapdl.core.pool.available_ports",
+        lambda n, start: list(range(start, start + n)),
+    )
+    @pytest.mark.parametrize(
+        "exec_file,expected",
+        [
+            (FAKE_EXEC_FILE, FAKE_EXEC_FILE),
+            (None, "/ansys_inc/v222/ansys/bin/ansys222"),
+        ],
+    )
+    def test_exec_file_argument_beats_env_var(self, monkeypatch, exec_file, expected):
+        monkeypatch.setenv("PYMAPDL_MAPDL_EXEC", "/ansys_inc/v222/ansys/bin/ansys222")
+        monkeypatch.delenv("PYMAPDL_IP", raising=False)
+
+        pool_ = MapdlPool(
+            2,
+            exec_file=exec_file,
+            start_instance=True,
+            wait=False,
+            restart_failed=False,
+        )
+
+        assert [each["exec_file"] for each in pool_._threads] == [expected, expected]
 
     @skip_if_ignore_pool
     @requires("local")
@@ -1254,6 +1301,31 @@ class TestMapdlPool:
 
         assert available_ports(2, 60200) == [60200, 60201]
         assert available_ports(2, 60200) == [60202, 60203]
+
+    @patch("ansys.mapdl.core.pool.MapdlPool._spawn_mapdl", patch_spawn_mapdl)
+    @patch(
+        "ansys.mapdl.core.pool.available_ports",
+        lambda n, start: list(range(start, start + n)),
+    )
+    def test_increase_logs_instance_count(self, monkeypatch, caplog):
+        """Test that the increase log message shows the number of instances"""
+        monkeypatch.setenv("PYMAPDL_MAPDL_EXEC", "/ansys_inc/v222/ansys/bin/ansys222")
+        monkeypatch.delenv("PYMAPDL_START_INSTANCE", raising=False)
+        monkeypatch.delenv("PYMAPDL_IP", raising=False)
+
+        pool = MapdlPool(
+            1,
+            exec_file=EXEC_FILE,
+            nproc=NPROC,
+            additional_switches=QUICK_LAUNCH_SWITCHES,
+            wait=False,
+            restart_failed=False,
+        )
+
+        caplog.set_level("DEBUG", logger="pymapdl_global")
+        pool.increase(3)
+
+        assert "Increasing pool size by 3 instances" in caplog.messages
 
     @patch("ansys.mapdl.core.pool.MapdlPool._spawn_mapdl", patch_spawn_mapdl)
     def test_increase_invalid_type(self, monkeypatch):

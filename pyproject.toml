@@ -158,8 +158,6 @@ addopts = [
   "--random-order",
   "--random-order-bucket=class",
   "--report-log-exclude-logs-on-passed-tests",
-  "--reruns-delay=4",
-  "--reruns=1",
   "--strict-markers",
   "--timeout=180",
   # The default "signal" method relies on SIGALRM being handled between
@@ -173,9 +171,6 @@ addopts = [
 ]
 
 filterwarnings = [
-  "ignore::DeprecationWarning",
-  "ignore::FutureWarning",
-  "ignore::PendingDeprecationWarning",
   "ignore::ResourceWarning",
   # bogus numpy ABI warning (see numpy/#432)
   "ignore:.*numpy.dtype size changed.*:RuntimeWarning",
@@ -207,12 +202,12 @@ src_paths = ["doc", "src", "tests"]
 [tool.coverage.run]
 omit = [
   # ignore legacy interfaces
-  "ansys/mapdl/core/jupyter.py",
-  "ansys/mapdl/core/mapdl_console.py",
+  "*/ansys/mapdl/core/jupyter.py",
+  "*/ansys/mapdl/core/mapdl_console.py",
   # ignore non exposed interfaces
-  "ansys/mapdl/core/mapdl_inprocess.py",
+  "*/ansys/mapdl/core/mapdl_inprocess.py",
 ]
-source = ["ansys/pymapdl"]
+source = ["ansys.mapdl.core"]
 
 [tool.coverage.report]
 show_missing = true

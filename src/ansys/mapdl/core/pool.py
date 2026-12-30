@@ -28,7 +28,6 @@ import socket
 import threading
 import time
 from typing import Any, Dict, List, Optional, Union
-import warnings
 import weakref
 
 from ansys.mapdl.core import _HAS_ATC, _HAS_TQDM, LOG, launch_mapdl
@@ -248,18 +247,11 @@ class MapdlPool:
         self._claim_lock = threading.Lock()
         self._override = override
 
-        # Getting IP from env var
-        ip_env_var = os.environ.get("PYMAPDL_IP", "")
-        if ip_env_var != "":
+        # Same precedence as 'launch_mapdl': the 'ip' argument beats 'PYMAPDL_IP'.
+        if ip is None or ip == "":
+            ip = os.environ.get("PYMAPDL_IP", "") or None
             if ip:
-                warnings.warn(
-                    "The env var 'PYMAPDL_IP' is set, hence the 'ip' argument is overwritten."
-                )
-
-            ip = ip_env_var
-            LOG.debug(f"An IP ({ip}) has been set using 'PYMAPDL_IP' env var.")
-
-        ip = None if ip == "" else ip  # Making sure the variable is not empty
+                LOG.debug(f"An IP ({ip}) has been set using 'PYMAPDL_IP' env var.")
 
         # Getting "start_instance" using "True" as default.
         if (ip is not None) and (start_instance is None):
@@ -296,7 +288,7 @@ class MapdlPool:
             )
 
         # verify executable
-        exec_file = os.getenv("PYMAPDL_MAPDL_EXEC", exec_file)
+        exec_file = exec_file or os.getenv("PYMAPDL_MAPDL_EXEC", exec_file)
 
         if start_instance:
             exec_file = kwargs.get("exec_file", exec_file)
@@ -946,7 +938,7 @@ class MapdlPool:
                 "Use the 'add()' method to add existing MAPDL instances instead."
             )
 
-        LOG.debug("Increasing pool size by {n} instances")
+        LOG.debug(f"Increasing pool size by {n} instances")
 
         # Determine starting index for new instances
         current_count = self._n_instances

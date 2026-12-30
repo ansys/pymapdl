@@ -301,6 +301,8 @@ class LicenseChecker:
                 # successful license checkout
                 return True
 
+            time.sleep(0.1)
+
         raise TimeoutError(
             f"Exceeded timeout of {timeout} seconds while examining:\n{licdebug_file}"
         )
@@ -412,7 +414,7 @@ class LicenseChecker:
         elif isinstance(licenses, str):
             licenses_list = [licenses]
         else:
-            licenses_list = [licenses]
+            licenses_list = list(licenses)
 
         msg1 = "No such feature exists"
         msg2 = "The server is down or is not responsive."
