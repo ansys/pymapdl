@@ -26,13 +26,13 @@ import logging
 import os
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import pytest
 
 from ansys.mapdl.core.errors import MapdlRuntimeError
 from ansys.mapdl.core.mapdl_extended import _MapdlExtended
 from ansys.mapdl.core.mapdl_grpc import MapdlGrpc
 from conftest import requires
-import numpy as np
 
 
 class ScriptedMapdl(_MapdlExtended):
@@ -171,7 +171,19 @@ def test_plot_command_without_a_frame_warns_instead_of_returning_a_stale_png(
         assert fake.run("EPLOT", savefig=str(tmp_path / "out.png")) is None
 
     assert not (tmp_path / "out.png").exists()
-    assert fake.replots == []
+    assert len(fake.replots) == 1
+
+
+def test_plot_command_recovers_from_a_stale_png_after_missing_output(fake, tmp_path):
+    (tmp_path / "file000.png").write_bytes(b"stale frame")
+    fake.plot_verbs.remove("EPLOT")
+    fake.plot_index = 1
+    out = tmp_path / "out.png"
+
+    assert fake.run("EPLOT", savefig=str(out)) == str(out)
+
+    assert out.read_bytes() == b"/REPLOT frame"
+    assert len(fake.replots) == 1
 
 
 def test_plot_command_on_a_non_png_device_replots_once_as_png(fake, tmp_path):
