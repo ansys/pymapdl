@@ -27,10 +27,10 @@ import os
 from unittest.mock import MagicMock, patch
 import warnings
 
+import numpy as np
 import pytest
 
 from conftest import has_dependency, requires
-import numpy as np
 
 if not has_dependency("pyvista"):
     pytest.skip(
@@ -1040,30 +1040,11 @@ def test_color_areas_error(mapdl, make_block):
         mapdl.aplot(color_areas=color_areas)
 
 
-def test_WithInterativePlotting(mapdl, make_block):
-    mapdl.eplot(graphics_backend=GraphicsBackend.MAPDL)
-    jobname = mapdl.jobname.upper()
-
-    def filtering(file_name):
-        file_name = file_name.upper()
-        if file_name.startswith(jobname) and file_name.endswith(".PNG"):
-            return True
-        else:
-            return False
-
-    list_files = sorted([each for each in mapdl.list_files() if filtering(each)])
-    last_png = list_files[0]
-
-    if mapdl.is_local:
-        last_png = mapdl.directory / last_png
-    else:
-        mapdl.download(last_png)
-
-    # the file size will be 3kb if the image is empty.
-    assert os.path.getsize(last_png) // 1024 > 4  # kbs
-
-    # cleaning
-    os.remove(last_png)
+def test_WithInterativePlotting(mapdl, make_block, tmp_path):
+    image = tmp_path / "eplot.png"
+    mapdl.eplot(graphics_backend=GraphicsBackend.MAPDL, savefig=str(image))
+    # An empty frame is about 3 KiB.
+    assert image.stat().st_size // 1024 > 4
 
 
 def test_file_type_for_plots(mapdl, cleared):
@@ -1081,6 +1062,7 @@ def test_file_type_for_plots(mapdl, cleared):
             [each for each in mapdl.list_files() if each.endswith(".png")]
         )
 
+        mapdl.graphics("FULL")
         mapdl.eplot(graphics_backend=GraphicsBackend.MAPDL)
         n_files_ending_png_after = len(
             [each for each in mapdl.list_files() if each.endswith(".png")]
@@ -1263,14 +1245,14 @@ def test_aplot_quality_fail(mapdl, make_block, quality):
 def test_plot_path(mapdl):
     mapdl.graphics("POWER")
     try:
+        with pytest.warns(UserWarning, match="did not write a PNG plot"):
+            assert mapdl.eplot(graphics_backend=GraphicsBackend.MAPDL) is None
+
         with pytest.raises(
             MapdlRuntimeError,
             match="One possible reason is that the graphics device is not correct",
         ):
             mapdl.screenshot()
-
-        with pytest.warns(UserWarning, match="did not write a PNG plot"):
-            assert mapdl.eplot(graphics_backend=GraphicsBackend.MAPDL) is None
     finally:
         mapdl.graphics("FULL")
 
