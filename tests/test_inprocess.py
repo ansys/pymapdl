@@ -200,6 +200,25 @@ print("Hello from MAPDL")
     assert "END PYTHON COMMAND BLOCK" in output
 
 
+@pytest.mark.skipif(not ON_LOCAL, reason="*PYTHON needs MAPDL on the same machine")
+def test_pymapdl_inside_starpython(mapdl: "Mapdl"):
+    if mapdl.version < 25.2:
+        pytest.skip("*PYTHON requires MAPDL 25.2 or higher")
+
+    mapdl.finish()
+    mapdl.input_strings("""
+*PYTHON
+mapdl.prep7()
+mapdl.parameters['MY_PAR_INT'] = 1234
+mapdl.parameters['MY_PAR_STR'] = "asdf"
+*ENDPY
+""")
+
+    assert mapdl.parameters.routine == "PREP7"
+    assert mapdl.parameters["MY_PAR_INT"] == 1234
+    assert mapdl.parameters["MY_PAR_STR"] == "asdf"
+
+
 def test_start_python_from_mapdl(mapdl_inprocess: MapdlInProcessRunner):
     """Test that MAPDL starts Python correctly."""
     cmds = """
