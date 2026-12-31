@@ -963,6 +963,8 @@ class Test_contact_solve(TestClass):
     @staticmethod
     @pytest.fixture(scope="class")
     def contact_solve(mapdl):
+        if str(mapdl.version) == "25.1":
+            pytest.skip("MAPDL 25.1 segfaults on the next /CLEAR after this model.")
         clear(mapdl)
 
         # Based on tech demo 28.
