@@ -1,0 +1,6 @@
+﻿progress
+========
+
+.. currentmodule:: ansys.mapdl.core
+
+.. autoproperty:: Mapdl.progress
